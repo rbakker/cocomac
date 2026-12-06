@@ -1,6 +1,6 @@
 # CoCoMac (static rebuild)
 
-Static rebuild of the former cocomac.g-node.org website, built with [Astro](https://astro.build) and hosted on GitHub Pages at https://rbakker.github.io/cocomac/.
+Static rebuild of the former cocomac.g-node.org website, built with [Astro](https://astro.build) and hosted on GitHub Pages at https://cocomac.org/ (repository rbakker/cocomac).
 
 All server-side (PHP/database) features currently show a "Feature temporarily disabled" notice. They will be rebuilt client-side one at a time.
 
@@ -8,7 +8,7 @@ All server-side (PHP/database) features currently show a "Feature temporarily di
 
 ```sh
 npm install
-npm run dev      # http://localhost:4321/cocomac/
+npm run dev      # http://localhost:4321/
 npm run build    # output in dist/
 ```
 

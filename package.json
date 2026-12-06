@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "preview": "astro preview"
+    "preview": "astro preview",
+    "data:f99": "node scripts/build-f99-data.mjs"
   },
   "dependencies": {
     "astro": "^5.0.0"

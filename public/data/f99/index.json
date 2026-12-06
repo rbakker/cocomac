@@ -1,0 +1,204 @@
+{
+ "generated": "2026-12-06",
+ "source": "Van Essen lab Caret files on the F99 macaque atlas surface; see data-src/f99/",
+ "paint": [
+  {
+   "file": "Macaque.F99.COMPOSITE.74k_f99.ascii.paint",
+   "nodes": 73730,
+   "columns": [
+    {
+     "abbr": "lobes",
+     "full": "lobes: Lobes - Macaque.F99UA1.R",
+     "col": 0,
+     "data": "paint0_c0.bin"
+    },
+    {
+     "abbr": "geo-R",
+     "full": "geo-R: Geography - Macaque.F99UA1 RIGHT",
+     "col": 1,
+     "data": "paint0_c1.bin"
+    },
+    {
+     "abbr": "sulci",
+     "full": "sulci: Identified Sulci - Macaque.F99UA1.R",
+     "col": 2,
+     "data": "paint0_c2.bin"
+    },
+    {
+     "abbr": "LV00",
+     "full": "LV00: Lewis & Van Essen (2000) - Macaque.F99UA1.R",
+     "col": 3,
+     "data": "paint0_c3.bin"
+    },
+    {
+     "abbr": "FV91-all",
+     "full": "FV91-all: Felleman-Van Essen all (1991) - Macaque.F99UA1.R",
+     "col": 4,
+     "data": "paint0_c4.bin"
+    },
+    {
+     "abbr": "PHT00",
+     "full": "PHT00: Paxinos et al. (2000) - Macaque.F99 RIGHT",
+     "col": 5,
+     "data": "paint0_c5.bin"
+    },
+    {
+     "abbr": "B05",
+     "full": "B05: Brodmann - Macaque.F99UA1.R",
+     "col": 6,
+     "data": "paint0_c6.bin"
+    },
+    {
+     "abbr": "BB47",
+     "full": "BB47: Bonin-Bailey - Macaque.F99UA1.R",
+     "col": 7,
+     "data": "paint0_c7.bin"
+    },
+    {
+     "abbr": "FÖAP00",
+     "full": "FÖAP00: OrbitoFrontal - Macaque (FerryEtAl, 2000 om43)",
+     "col": 8,
+     "data": "paint0_c8.bin"
+    },
+    {
+     "abbr": "FV91",
+     "full": "FV91: Felleman-Van Essen '91 - Macaque.F99UA1.R",
+     "col": 9,
+     "data": "paint0_c9.bin"
+    },
+    {
+     "abbr": "UD86",
+     "full": "UD86: UD86 and DU89: - Macaque.F99UA1.R",
+     "col": 10,
+     "data": "paint0_c10.bin"
+    },
+    {
+     "abbr": "SP78-80-86,GFGK99",
+     "full": "SP78-80-86,GFGK99: Seltzer and Pandya - Macaque.F99UA1.R",
+     "col": 11,
+     "data": "paint0_c11.bin"
+    },
+    {
+     "abbr": "LK02,PGR91,BRL87 Lyon & Kaas (2002); Preuss et al. (1991); Bayliss et al. (1987)",
+     "full": "LK02,PGR91,BRL87 Lyon & Kaas (2002); Preuss et al. (1991); Bayliss et al. (1987)",
+     "col": 12,
+     "data": "paint0_c12.bin"
+    },
+    {
+     "abbr": "PGR91a",
+     "full": "PGR91a: Preuss & Goldman-Rakic 91 Fig 4",
+     "col": 13,
+     "data": "paint0_c13.bin"
+    },
+    {
+     "abbr": "modality",
+     "full": "modality: visual, auditory, somatosensory etc. - Macaque.F99UA1.R",
+     "col": 14,
+     "data": "paint0_c14.bin"
+    },
+    {
+     "abbr": "landmark",
+     "full": "landmark: landmarks for macaque-human registration - Macaque F99 RIGHT",
+     "col": 15,
+     "data": "paint0_c15.bin"
+    },
+    {
+     "abbr": "geo-L",
+     "full": "geo-L: Geography - Macaque.F99UA1 LEFT",
+     "col": 16,
+     "data": "paint0_c16.bin"
+    },
+    {
+     "abbr": "GFGK99-V6",
+     "full": "GFGK99-V6: Galletti et al. 1999 case 16r, area V6",
+     "col": 18,
+     "data": "paint0_c18.bin"
+    },
+    {
+     "abbr": "medial-wall",
+     "full": "medial-wall: Medial wall, both hemispheres (July 2010)",
+     "col": 19,
+     "data": "paint0_c19.bin"
+    },
+    {
+     "abbr": "KMAetal09",
+     "full": "KMAetal09: (Kolster et al., 2009)",
+     "col": 20,
+     "data": "paint0_c20.bin"
+    }
+   ],
+   "namesFile": "paint0_names.json"
+  },
+  {
+   "file": "M129.R.Markov_CC10_Areas.74k_f99.paint",
+   "nodes": 73730,
+   "columns": [
+    {
+     "abbr": "MMFetal11",
+     "full": "MMFetal11: Reg-M129-to-F99_Markov AREAS",
+     "col": 0,
+     "data": "paint1_c0.bin"
+    }
+   ],
+   "namesFile": "paint1_names.json"
+  },
+  {
+   "file": "M132.L.areas_F2-injection.74k_f99.paint",
+   "nodes": 73730,
+   "columns": [
+    {
+     "abbr": "MERetal12",
+     "full": "MERetal12: F99-registered_M132 AREAS 16may12",
+     "col": 0,
+     "data": "paint2_c0.bin"
+    }
+   ],
+   "namesFile": "paint2_names.json"
+  },
+  {
+   "file": "Macaque.F99UA1.RegionalMap.73730.ascii.paint",
+   "nodes": 73730,
+   "columns": [
+    {
+     "abbr": "RM",
+     "full": "RM: Regional Map (resampled)",
+     "col": 0,
+     "data": "paint3_c0.bin"
+    }
+   ],
+   "namesFile": "paint3_names.json"
+  }
+ ],
+ "shape": [
+  {
+   "file": "Macaque.F99.BOTH-HEMS_73730_ascii.surface_shape",
+   "nodes": 73730,
+   "columns": [
+    {
+     "abbr": "Folding-Left",
+     "full": "Folding-Left: Macaque.F99UA1.clean LEFT",
+     "col": 0,
+     "data": "shape0_c0.bin"
+    },
+    {
+     "abbr": "Depth-Left",
+     "full": "Depth-Left: Macaque.F99UA1.clean LEFT",
+     "col": 1,
+     "data": "shape0_c1.bin"
+    },
+    {
+     "abbr": "Folding-Right",
+     "full": "Folding-Right: Macaque.F99UA1.clean RIGHT",
+     "col": 2,
+     "data": "shape0_c2.bin"
+    },
+    {
+     "abbr": "Depth-Right",
+     "full": "Depth-Right: Macaque.F99UA1.clean RIGHT",
+     "col": 3,
+     "data": "shape0_c3.bin"
+    }
+   ]
+  }
+ ]
+}

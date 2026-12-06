@@ -1,0 +1,109 @@
+---
+// Port of default.html + fancysite.php's layout_class.
+// The old site filled #navigationBar, #pageTitle, #pageDescription and #pageMenu
+// at runtime; here they are rendered at build time.
+import { pages, menu, url, pageByHref, type PageInfo } from '../data/pages';
+
+interface Props {
+  href: string;            // key into the page registry
+  titleOverride?: string;
+}
+const { href, titleOverride } = Astro.props;
+const info: PageInfo = pageByHref(href);
+const title = titleOverride ?? info.title;
+
+// Breadcrumb: each ancestor path links to the page registered under it, if any.
+const parts = info.path.split('|');
+const crumbs = parts.map((label, i) => {
+  const p = parts.slice(0, i + 1).join('|');
+  const match = pages.find((x) => x.path === p);
+  return { label, href: match && i < parts.length - 1 ? url(match.href) : undefined };
+});
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{title} | CoCoMac</title>
+  <meta name="description" content={info.description} />
+  <link rel="icon" type="image/png" href={url('layout/logo.png')} />
+  <slot name="head" />
+</head>
+<body>
+<div class="A4">
+  <div class="top">
+    <table><tbody><tr>
+      <td><a href={url('')}><img src={url('layout/logo.png')} alt="CoCoMac logo" /></a></td>
+      <td>
+        <div id="navigationBar">
+          {crumbs.map((c, i) => (
+            <>
+              {i > 0 && <span class="sep">&#160;&#9658;&#160;</span>}
+              {c.href ? <a href={c.href}>{c.label}</a> : <span>{c.label}</span>}
+            </>
+          ))}
+        </div>
+        <div id="pageTitle"><h1>{title}</h1></div>
+        <div id="pageDescription">{info.description}</div>
+      </td>
+    </tr></tbody></table>
+    <div id="pageMenu">
+      <ul>
+        {menu.map((m) => (
+          <li class={m.href === href ? 'active' : undefined}><a href={url(m.href)}>{m.label}</a></li>
+        ))}
+      </ul>
+    </div>
+  </div>
+  <div id="pageContent">
+    <slot />
+  </div>
+</div>
+</body>
+</html>
+
+<style is:global>
+html { height: 100%; }
+body {
+  background: #ddd;
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+table { border-collapse: collapse; }
+div { position: relative; }
+div.top {
+  padding: 0.5em 1em 0 1em;
+  background: linear-gradient(#fff, #eef);
+}
+#pageMenu ul {
+  list-style-type: none;
+  padding: 0;
+  margin: 0.8em 0 0 0;
+}
+#pageMenu ul li {
+  display: inline-block;
+  border: 1px solid #ddd;
+  padding: 0.2em 2em;
+  margin: 8px;
+  background: #fff;
+}
+#pageMenu ul li.active { border-color: #99a; }
+#pageMenu a { text-decoration: none; }
+div.top h1 { margin: 0.4em 0; }
+div.top td { padding: 0 0.5em; }
+div.top div { padding: 0 0.5em; }
+#navigationBar { font-size: 90%; }
+#pageDescription { font-style: italic; color: #444; }
+div.A4 {
+  max-width: 80em;
+  margin: 0 auto;
+  border-left: 1px solid #aaa;
+  border-right: 1px solid #aaa;
+  background: #fff;
+  min-height: 101%;
+}
+#pageContent { padding: 1.5em 0.5em 1em 1em; }
+</style>

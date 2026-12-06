@@ -1,0 +1,77 @@
+---
+import FancyLayout from '../../layouts/FancyLayout.astro';
+import FeatureDisabled from '../../components/FeatureDisabled.astro';
+import { url } from '../../data/pages';
+---
+<FancyLayout href="main/faq/">
+  <FeatureDisabled>
+    The services described below (Axonal Projections, Connectivity Matrix, Custom SQL Query, Search Wizard) are currently offline. The FAQ is kept for reference.
+  </FeatureDisabled>
+
+  <h3>Frequently asked questions</h3>
+  <ol>
+    <li>How does CoCoMac <a href="#cocomac-work">work</a>?</li>
+    <li>How to generate a <a href="#connectivity-matrix">connectivity matrix</a>?</li>
+    <li>How to <a href="#use-api">use the API</a>?</li>
+    <li>How to get your question <a href="#your-question">answered here</a>?</li>
+  </ol>
+
+  <h3 id="cocomac-work">How does CoCoMac work?</h3>
+  <p>CoCoMac is a database (<a href={url('json/relational_scheme.json')}>schema</a>) which contains statements collated from the literature on connectivity in the macaque brain.
+  It covers literature in which neuronal tract-tracing experiments are described.
+  In these studies, macaque brains are injected with small amounts of axonal <i>tracer</i>, a substance that must have two properties:</p>
+  <ol>
+    <li>It must be taken up by neurons and transported either away from the soma (anterogradely) or towards the soma (retrogradely), but not cross any synapses.</li>
+    <li>It must label (stain) the neuron or axon terminal so that it can be seen under a microscope where the tracer went.</li>
+  </ol>
+  <p>Based on these experiments, statements can be derived about whether there are direct axonal connections between the brain region where the tracer was injected, and the brain regions that were labeled by the tracer.
+  These statements, 'brain region A has axons projecting to brain region B', go into the database.
+  Unfortunately there is one big factor that complicates this matter: the 'where' in the brain.
+  Besides inter-subject variability, different research groups have different opinions on how to parcellate the brain, use different nomenclatures, and apply different procedures to map a location in the brain to their favorite parcellation.
+  CoCoMac therefore also needs to know how all the different maps that have been used over time relate to each other.
+  This is done on the basis of 'mapping statements', found in the literature, that (typically) relate the shape of newly defined areas to older parcellation schemes.
+  Both the mapping statements and connectivity statements are processed by the 'Objective Relational Transformation' routine, and result in connection statements that apply to a chosen parcellation scheme.
+  </p>
+
+  <h3 id="connectivity-matrix">How to generate a connectivity matrix?</h3>
+  <p>To generate a connectivity matrix in CoCoMac, a set of origin and target brainsites must be specified between which the connectivity is to be extracted from the database.
+  This is done by the <a href={url('services/axonal_projections/')}>Axonal Projections</a> service.
+  For example, to get connectivity between the regions in the Felleman and Van Essen atlas (FV91), specify the following:</p>
+<pre>
+Axon origin sites: FV91
+Axon terminal sites: FV91
+Large injections: (include)
+Acronym-based mapping: yes
+Use SORT: no
+</pre>
+  <p>Now press [Get axonal projections].
+  This will result in a new temporary database table that contains the results.
+  From this table, a connectivity matrix can be generated in two ways:</p>
+  <ol>
+    <li>Using the link in the result page: "View all results". This is the most flexible method.</li>
+    <li>Use the separate service '<a href={url('services/connectivity_matrix/')}>Generate Connectivity Matrix</a>'. This method is less flexible, but has the advantage that it can be invoked with an URL-query, as used by automated scripts.</li>
+  </ol>
+  <p>Once you have used the link "View all results", you first get a long list of axonal projection results. At the top you see a button (Connectivity Matrix) which generates the matrix from the loaded results. NOTE: Make sure that all results are loaded, as indicated in the table header. For example, if it says '100 of 22766 results', you will get a very incomplete connectivity matrix. The resulting connectivity matrix is interactive, you can click on a cell to see which 'pieces of evidence' contributed to it.</p>
+
+  <h3 id="use-api">How to use the API?</h3>
+  <p>The CoCoMac API consists of a set of four services:</p>
+  <ol>
+    <li>The <a href={url('services/axonal_projections/')}>Axonal Projections</a> service</li>
+    <li>The <a href={url('services/connectivity_matrix/')}>Connectivity Matrix</a> service</li>
+    <li>The <a href={url('services/custom_sql_query/')}>Custom SQL Query</a> service</li>
+    <li>The <a href={url('services/search_wizard/')}>CoCoMac Search Wizard</a> service</li>
+  </ol>
+  <p>Each of these services is self-documenting to a large extent.
+  After submitting a query through the user-interface in the browser,
+  a URL appears that contains a direct link to the query results.
+  This URL can be used and adapted by automated scripts.
+  For example, the Axonal Projections query detailed in the FAQ "How to generate a connectivity matrix?" resulted in this direct URL (no longer online):</p>
+  <pre class="wrap">http://cocomac.g-node.org/services/axonal_projections.php?axonOriginList=FV91&amp;axonTerminalList=FV91&amp;includeLargeInjections=1&amp;useAM=1&amp;useSORT=0&amp;output=dhtml&amp;fibercourse=I</pre>
+
+  <h3 id="your-question">How to get your question answered here?</h3>
+  <p>Send email to <a href="mailto:r.bakker@donders.ru.nl">Rembrandt Bakker</a>.</p>
+</FancyLayout>
+
+<style>
+pre.wrap { white-space: pre-wrap; word-break: break-all; }
+</style>

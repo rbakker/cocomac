@@ -1,0 +1,33 @@
+---
+import FancyLayout from '../layouts/FancyLayout.astro';
+import { url } from '../data/pages';
+---
+<FancyLayout href="">
+  <p>
+    Welcome to the new CoCoMac website (<a href={url('main/about/')}>background of the redevelopment</a>).
+    For future developments of this site, see this <a href="http://www.frontiersin.org/Neuroinformatics/10.3389/fninf.2012.00030/abstract">perspective article</a>.
+  </p>
+  <p>This site</p>
+  <ul>
+    <li>Provides full, scriptable open access to the data in CoCoMac. If you use CoCoMac-derived data for your research you must adhere to our <a href={url('main/citation_policy/')}>citation policy</a>.</li>
+    <li>Powers the graphical interface to CoCoMac provided by the <a href="http://scalablebrainatlas.incf.org/cocomac">Scalable Brain Atlas</a>.</li>
+    <li>Sports an extensive <a href={url('services/search_wizard/')}>search/browse wizard</a>, which automatically constructs complex search queries and lets you further explore the database from the results page.</li>
+    <li>Allows you to get your hands dirty, by using the <a href={url('services/custom_sql_query/')}>custom SQL query</a> service.</li>
+    <li>Displays connectivity data in tabular form, through the <a href={url('services/axonal_projections/')}>axonal projections service</a>.</li>
+  </ul>
+  <p>
+    The legacy site at <a href="http://www.cocomac.org">CoCoMac.org</a> is currently offline, but we are building a Virtual Machine that will enable us to revive the legacy.
+  </p>
+  <p>
+    CoCoMac 2 was initiated at the Donders Institute for Brain, Cognition and Behaviour, and is currently supported by the <a href="http://www.g-node.org">German neuroinformatics node</a> and the <a href="http://www.csn.fz-juelich.de">Computational and Systems Neuroscience group at the Juelich research institute</a>.
+  </p>
+  <p class="logos">
+    <img src={url('img/juelich_logo_s.png')} alt="Juelich Research Institute" />
+    <img src={url('img/donders_logo_s.png')} alt="Donders Institute" />
+    <img src={url('img/gnode_logo_notext_s.png')} alt="G-Node" />
+  </p>
+</FancyLayout>
+
+<style>
+.logos img { margin-right: 10px; }
+</style>

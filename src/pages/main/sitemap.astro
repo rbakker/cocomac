@@ -1,0 +1,44 @@
+---
+// The PHP version built this tree on every request (optionally from ?path=...).
+// Here it is generated at build time from the page registry.
+import FancyLayout from '../../layouts/FancyLayout.astro';
+import { pages, url, type PageInfo } from '../../data/pages';
+
+type Node = { label: string; page?: PageInfo; children: Node[] };
+const root: Node = { label: 'CoCoMac', children: [] };
+for (const p of pages) {
+  const parts = p.path.split('|');
+  let node = root;
+  for (const label of parts.slice(1)) {
+    let child = node.children.find((c) => c.label === label);
+    if (!child) { child = { label, children: [] }; node.children.push(child); }
+    node = child;
+  }
+  node.page = p;
+}
+const statusLabel: Record<string, string> = {
+  disabled: 'temporarily disabled',
+  experimental: 'experimental',
+  stub: 'under construction',
+};
+---
+<FancyLayout href="main/sitemap/">
+  {(() => {
+    const render = (n: Node): any => (
+      <li>
+        {n.page ? <a href={url(n.page.href)}>{n.label}</a> : <span>{n.label}</span>}
+        {n.page?.status && <span class={`status ${n.page.status}`}> ({statusLabel[n.page.status]})</span>}
+        {n.page && <span class="desc"> — {n.page.description}</span>}
+        {n.children.length > 0 && <ul>{n.children.map(render)}</ul>}
+      </li>
+    );
+    return <ul class="tree">{render(root)}</ul>;
+  })()}
+</FancyLayout>
+
+<style>
+.tree, .tree ul { list-style: none; padding-left: 1.4em; }
+.tree li { margin: 0.25em 0; }
+.desc { color: #555; font-size: 90%; }
+.status { font-size: 85%; color: #a06a00; }
+</style>

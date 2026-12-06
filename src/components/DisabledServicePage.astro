@@ -1,0 +1,14 @@
+---
+import FancyLayout from '../layouts/FancyLayout.astro';
+import FeatureDisabled from './FeatureDisabled.astro';
+import { pageByHref } from '../data/pages';
+
+interface Props { href: string }
+const { href } = Astro.props;
+const info = pageByHref(href);
+---
+<FancyLayout href={href}>
+  <FeatureDisabled feature={info.title} oldUrl={info.oldUrl}>
+    <slot />
+  </FeatureDisabled>
+</FancyLayout>

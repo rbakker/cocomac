@@ -1,0 +1,32 @@
+---
+// Shown wherever the PHP site ran server-side code that has not been rebuilt yet.
+interface Props {
+  feature?: string;
+  oldUrl?: string;
+}
+const { feature, oldUrl } = Astro.props;
+---
+<div class="feature-disabled" role="status">
+  <strong>Feature temporarily disabled</strong>
+  <p>
+    {feature ? <>The <em>{feature}</em> service</> : 'This feature'} relied on a server-side
+    database that is no longer online. CoCoMac is being rebuilt as a static website,
+    and this service will be restored or replaced step by step.
+  </p>
+  {oldUrl && <p class="old-url">Former location: <code>cocomac.g-node.org{oldUrl}</code></p>}
+  <p>Questions? Contact <a href="mailto:r.bakker@donders.ru.nl">Rembrandt Bakker</a>.</p>
+  <slot />
+</div>
+
+<style>
+.feature-disabled {
+  border: 1px solid #d8b13a;
+  border-left: 6px solid #d8b13a;
+  background: #fff8e1;
+  padding: 0.8em 1.2em;
+  margin: 1em 0;
+  max-width: 50em;
+}
+.feature-disabled p { margin: 0.4em 0; }
+.old-url { font-size: 90%; color: #555; }
+</style>

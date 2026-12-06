@@ -1,0 +1,37 @@
+---
+import FancyLayout from '../../layouts/FancyLayout.astro';
+import { url } from '../../data/pages';
+---
+<FancyLayout href="main/about/">
+  <p>
+    <span id="rolf1"><img id="rolf2" src={url('img/rolfkoetter.jpg')} alt="Prof. Rolf Kötter" /></span>
+    The macaque macroconnectivity database CoCoMac has been initiated and built up by prof. Rolf Kötter, first at the C. &amp; O. Vogt Institute of Brain Research at the Henrich Heine University in Düsseldorf, later at the Donders Institute for Brain, Cognition and Behaviour at the Radboud University Nijmegen, ending with a brief period at the Jülich Research Institute. While working on a major overhaul of the database and connectivity mapping engine, Rolf was struck by a tumor, which took his life after three years of battling with the disease. He passed away on June 9th 2010.
+  </p>
+  <p>
+    With the CoCoMac database and a wide array of offspring projects, Rolf has left an indelible imprint in the neuroinformatics field, as highlighted in several obituaries: by <a href="http://www.ploscompbiol.org/article/info%3Adoi%2F10.1371%2Fjournal.pcbi.1000965">Klaas Stephan, Randy McIntosh and Claus Hilgetag</a>; by the <a href={url('downloads/radboud_inmemoriam_prof_rolf.pdf')}>Radboud University</a>; and by <a href={url('pdf/Nachruf-Rolf-Koetter-systembiologie-02-pp70-71.pdf')}>Markus Diesmann (systembiologie.de 2010-2, in German)</a>.
+  </p>
+  <p>
+    The ongoing work on the database has been adopted by the German INCF node (<a href="http://g-node.org">G-Node</a>) and the <a href="http://www.csn.fz-juelich.de">Computational and Systems Neuroscience group</a> of the Juelich Research Institute. The new database engine features an extensive search wizard and interactive browser. It also powers the Scalable Brain Atlas <a href="http://scalablebrainatlas.incf.org/cocomac">visual connectivity</a> tool. A web-based data entry system is under development. Contact person for the current developments is dr. <a href="mailto:r.bakker@donders.ru.nl">Rembrandt Bakker</a>.
+  </p>
+  <p class="logos">
+    <img src={url('img/juelich_logo_s.png')} alt="Juelich Research Institute" />
+    <img src={url('img/donders_logo_s.png')} alt="Donders Institute" />
+    <img src={url('img/gnode_logo_notext_s.png')} alt="G-Node" />
+  </p>
+</FancyLayout>
+
+<style>
+#rolf1 {
+  border: 6px solid #666;
+  margin-right: 12px;
+  border-radius: 20px;
+  float: left;
+}
+#rolf2 {
+  display: block;
+  margin: 2px;
+  border-radius: 14px;
+}
+.logos { clear: both; }
+.logos img { margin-right: 1em; }
+</style>

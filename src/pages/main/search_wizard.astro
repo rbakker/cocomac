@@ -1,0 +1,16 @@
+---
+// The PHP version redirected to ../services/search_wizard.php, passing on the query string.
+import { url } from '../../data/pages';
+const target = url('services/search_wizard/');
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="refresh" content={`0; url=${target}`} />
+  <link rel="canonical" href={target} />
+  <title>Redirecting…</title>
+  <script is:inline define:vars={{ target }}>location.replace(target + location.search);</script>
+</head>
+<body><a href={target}>Search Wizard</a></body>
+</html>

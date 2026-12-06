@@ -1,0 +1,21 @@
+---
+import FancyLayout from '../../layouts/FancyLayout.astro';
+import { url } from '../../data/pages';
+---
+<FancyLayout href="main/cocomac_legacy/">
+  <p>
+    Hosting of the legacy CoCoMac website was discontinued by <a href="http://zbmed.de">ZB-MED</a> by the end of 2014.
+  </p>
+  <p>
+    This site at <a href="http://www.g-node.org">G-node.org</a> has received a backup copy of the server,
+    but given that it was based on Windows 2000 and Microsoft Access, we are unable to
+    serve the legacy website as it is.
+  </p>
+  <p>
+    If this has resulted in broken links, <a href="mailto:r.bakker@donders.ru.nl">let us know</a>.
+  </p>
+  <h4>Broken links</h4>
+  <ul>
+    <li><a href={url('downloads/regionalmap.pdf')}>cocomac.org/regionalmap.pdf</a></li>
+  </ul>
+</FancyLayout>

@@ -7,7 +7,7 @@ export type PageInfo = {
   href: string;          // relative to the site base, no leading slash
   title: string;
   description: string;
-  status?: 'disabled' | 'experimental' | 'stub';
+  status?: 'disabled' | 'experimental';
   oldUrl?: string;       // location on cocomac.g-node.org
 };
 
@@ -18,16 +18,13 @@ export const pages: PageInfo[] = [
   { path: 'CoCoMac|About|Publications', href: 'main/cocomac_pubs/', title: 'CoCoMac publications', description: 'Main publications about CoCoMac, and publications citing it.', oldUrl: '/main/cocomac_pubs.php' },
   { path: 'CoCoMac|About|Legacy', href: 'main/cocomac_legacy/', title: 'Legacy CoCoMac Website', description: 'G-node is rebuilding the legacy cocomac.org website.', oldUrl: '/main/cocomac_legacy.php' },
   { path: 'CoCoMac|FAQ', href: 'main/faq/', title: 'Frequently Asked Questions', description: 'Guidelines to using the API.', oldUrl: '/main/faq.php' },
-  { path: 'CoCoMac|User guide', href: 'main/userguide/', title: 'User guide', description: 'How to use the CoCoMac website.', status: 'stub', oldUrl: '/main/userguide.php' },
   { path: 'CoCoMac|Search', href: 'services/search_wizard/', title: 'CoCoMac Search Wizard', description: 'Constructs complex search queries and lets you explore the database from the results page.', status: 'disabled', oldUrl: '/services/search_wizard.php' },
   { path: 'CoCoMac|Services|Axonal projections', href: 'services/axonal_projections/', title: 'Axonal Projections', description: 'Connectivity between a set of origin and terminal brain sites, in tabular form.', status: 'disabled', oldUrl: '/services/axonal_projections.php' },
   { path: 'CoCoMac|Services|Connectivity matrix', href: 'services/connectivity_matrix/', title: 'Generate Connectivity Matrix', description: 'Connectivity matrix from axonal projection results; can be invoked by URL from scripts.', status: 'disabled', oldUrl: '/services/connectivity_matrix.php' },
   { path: 'CoCoMac|Services|Custom SQL query', href: 'services/custom_sql_query/', title: 'Custom SQL Query', description: 'Run your own SQL queries against the CoCoMac database.', status: 'disabled', oldUrl: '/services/custom_sql_query.php' },
-  { path: 'CoCoMac|Services|Site login', href: 'services/siteLogin/', title: 'Site login', description: 'Login for protected services.', status: 'disabled', oldUrl: '/services/siteLogin.php' },
   { path: 'CoCoMac|Utilities|F99|F99: Region overlap', href: 'services/f99_region_overlap/', title: 'Generate table with region overlap between F99-registered atlases', description: 'Given a selected pair of atlases that are registered to the F99 cortical surface, this tool counts the vertices that they have in common and returns the overlap as an absolute number or percentage. Note that the surface area represented by a vertex may vary; this is not taken into account.', oldUrl: '/services/f99_region_overlap.php' },
   { path: 'CoCoMac|Utilities|F99|F99: Sulcal depth', href: 'services/f99_sulcal_depth/', title: 'Compute average sulcal depths of F99-registered atlas regions', description: 'Given a selected atlas that is registered to the F99 cortical surface, this tool computes the average, median or maximum sulcal depth (or folding) of each atlas region from the values at its vertices.', oldUrl: '/services/f99_sulcal_depth.php' },
   { path: 'CoCoMac|Utilities|F99|F99: Surface plotting', href: 'services/f99_surface_plotting/', title: 'Plot CoCoMac statistics on the F99 surface', description: 'Returns vertex data to plot CoCoMac statistics on the F99 surface.', status: 'disabled', oldUrl: '/services/f99_surface_plotting.php' },
-  { path: 'CoCoMac|Data Entry|Add item', href: 'main/data_entry/', title: 'Add/edit table items', description: 'First iteration of the add/edit interface.', status: 'disabled', oldUrl: '/main/data_entry.php' },
   { path: 'CoCoMac|site map', href: 'main/sitemap/', title: 'Site map', description: 'Displays site map as a hierarchical tree', oldUrl: '/main/sitemap.php' },
 ];
 

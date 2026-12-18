@@ -18,6 +18,7 @@ import F99Styles from '../../components/F99Styles.astro';
       <tr><td><label for="steps">Matching the brain site</label></td><td>
         chains of at most <select id="steps" name="steps"><option>1</option><option>2</option><option>3</option><option selected>4</option></select> relations;
         <label><input type="checkbox" name="prune" value="1" checked /> drop chains that contradict closer ones</label>;
+        <label><input type="checkbox" name="volume" value="1" checked /> relations measured from atlas volumes</label>;
         <label><input type="checkbox" name="sort" value="1" /> use SORT relations</label></td></tr>
       <tr><td>Include</td><td>
         <label><input type="checkbox" name="large" value="1" /> large injections (spread into neighbouring sites)</label><br />
@@ -39,7 +40,8 @@ import F99Styles from '../../components/F99Styles.astro';
     <summary>How sites are matched</summary>
     <p>Papers report injections and labels in their own brain maps. A reported site counts for the chosen site when the
     relations stated between brain maps connect the two in at most 4 steps (an option): it is the chosen site, lies inside it,
-    or contains it. Overlaps are never used, relations found by SORT only when chosen, and the curators' corrections always.
+    or contains it. Overlaps are never used, relations measured from atlas volumes (PDC V) by default, relations found by
+    SORT only when chosen, and the curators' corrections always.
     Chains that contradict closer evidence are dropped (an option): a site is identical to at most one site of any map (the one reached in the fewest steps), never
     to an unrelated site of a map it is more closely related to otherwise, and within its own map only the map's own
     hierarchy counts.</p>
@@ -59,7 +61,7 @@ import F99Styles from '../../components/F99Styles.astro';
 </FancyLayout>
 
 <script>
-  import { evidenceFor, groupEvidence, usage, evidenceRows, createGrouping } from '../../lib/connectivity.js';
+  import { evidenceFor, groupEvidence, usage, evidenceRows, createGrouping, atlasRegion } from '../../lib/connectivity.js';
   import { createQrt, chainText as chainTextOf } from '../../lib/qrt.js';
   import { download } from '../../lib/f99-client.js';
 
@@ -84,7 +86,7 @@ import F99Styles from '../../components/F99Styles.astro';
   const qrtFor = (o: any) => { const k = JSON.stringify(o); if (!qrts.has(k)) qrts.set(k, createQrt(relations, new Map(sites.map((s) => [s.BrainSite, s.map])), o)); return qrts.get(k); };
   const CODE = { I: 'is', S: 'lies inside', L: 'contains' } as Record<string, string>;
   const DENS = { '0': 'absent', '1': 'sparse', '2': 'moderate', '3': 'dense', X: 'present' } as Record<string, string>;
-  const regionName = (r: string | null) => (r ? r.split(' / ').map((x) => x.slice(x.indexOf('-') + 1)).join(' / ') : 'unmapped');
+  const regionName = (r: string | null) => (r ? r.split(' / ').map((x) => (x.startsWith('P5_') ? x.slice(3) : x.slice(x.indexOf('-') + 1))).join(' / ') : 'unmapped');
   const atlasShort = (k: string) => k;
 
   const chainText = (chain: number[]) => chainTextOf(rels, chain);
@@ -98,8 +100,8 @@ import F99Styles from '../../components/F99Styles.astro';
         ...Object.entries(atlases[group]).map(([k, v]: any) => h('option', { value: `${group}:${k}` }, `${k}: ${v.label}`)));
       sel.value = `${group}:${def}`;
     };
-    fill(form.elements.namedItem('cortical') as HTMLSelectElement, 'cortical', 'CHARM5');
-    fill(form.elements.namedItem('subcortical') as HTMLSelectElement, 'subcortical', 'SARM5');
+    fill(form.elements.namedItem('cortical') as HTMLSelectElement, 'cortical', 'CHARM-5');
+    fill(form.elements.namedItem('subcortical') as HTMLSelectElement, 'subcortical', 'SARM-5');
     const siteInput = form.elements.namedItem('site') as HTMLInputElement;
     siteInput.placeholder = `one of ${sites.length} brain sites, e.g. BP89-25`;
     siteInput.addEventListener('input', () => { const s = siteInfo.get(siteInput.value.trim()); document.getElementById('sitehint')!.textContent = s ? `${s.FullName || ''} · ${s.map}` : ''; });
@@ -109,7 +111,7 @@ import F99Styles from '../../components/F99Styles.astro';
     if (site) siteInput.value = site;
     for (const k of ['cortical', 'subcortical']) if (q.has(k)) (form.elements.namedItem(k) as HTMLSelectElement).value = q.get(k)!;
     if (q.has('steps')) (form.elements.namedItem('steps') as HTMLSelectElement).value = q.get('steps')!;
-    for (const k of ['large', 'contra', 'absent', 'prune', 'sort']) if (q.has(k)) (form.elements.namedItem(k) as HTMLInputElement).checked = q.get(k) === '1';
+    for (const k of ['large', 'contra', 'absent', 'prune', 'sort', 'volume']) if (q.has(k)) (form.elements.namedItem(k) as HTMLInputElement).checked = q.get(k) === '1';
     if (q.get('includeLargeInjections') === '1') (form.elements.namedItem('large') as HTMLInputElement).checked = true;
     form.querySelector('button')!.disabled = false;
     setStatus('');
@@ -120,7 +122,7 @@ import F99Styles from '../../components/F99Styles.astro';
     const fd = new FormData(form), x = String(fd.get('site') || '').trim();
     const opts = { large: fd.has('large'), contra: fd.has('contra'), absent: fd.has('absent') };
     const keys = [fd.get('cortical'), fd.get('subcortical')].filter(Boolean).map(String);
-    const rules = { maxSteps: Number(fd.get('steps') || 4), prune: fd.has('prune'), sort: fd.has('sort') };
+    const rules = { maxSteps: Number(fd.get('steps') || 4), prune: fd.has('prune'), sort: fd.has('sort'), volume: fd.has('volume') };
     const info = siteInfo.get(x);
     if (!info) { setStatus(`"${x}" is not a brain site. Choose one from the list, e.g. BP89-25.`, true); return; }
     setStatus('Loading…'); result.replaceChildren(); actions.hidden = true;
@@ -129,7 +131,7 @@ import F99Styles from '../../components/F99Styles.astro';
       const q = qrtFor(rules), qGroup = qrtFor({ ...rules, maxSteps: 4 });   // grouping is presentation: always up to 4 steps
       rels = q.rels;
       const chosen: any = {};
-      for (const k of keys) { const [g, a] = k.split(':'); chosen[g] = { key: a, sites: atlases[g][a].sites }; }
+      for (const k of keys) { const [g, a] = k.split(':'); chosen[g] = { key: a, sites: atlases[g][a].sites, groupOf: atlases[g][a].group_of }; }
       const regionOf = createGrouping(qGroup, chosen, siteInfo);
       const ev = evidenceFor(x, q, conn, opts), groups = groupEvidence(ev, regionOf), use = usage(ev);
       last = { x, ev, regionOf };
@@ -138,14 +140,14 @@ import F99Styles from '../../components/F99Styles.astro';
       actions.hidden = !ev.length;
       const qs = new URLSearchParams({ site: x, cortical: String(fd.get('cortical') || ''), subcortical: String(fd.get('subcortical') || ''),
         large: opts.large ? '1' : '0', contra: opts.contra ? '1' : '0', absent: opts.absent ? '1' : '0',
-        steps: String(rules.maxSteps), prune: rules.prune ? '1' : '0', sort: rules.sort ? '1' : '0' });
+        steps: String(rules.maxSteps), prune: rules.prune ? '1' : '0', sort: rules.sort ? '1' : '0', volume: rules.volume ? '1' : '0' });
       const d = new URLSearchParams(location.search).get('data'); if (d) qs.set('data', d);
       history.replaceState(null, '', `${location.pathname}?${qs}`);
     } catch (e) { setStatus(String(e), true); }
   }
 
   function render(x: string, info: any, ev: any[], groups: any, use: any, keys: string[], regionOf: any, chosen: any, qGroup: any) {
-    const own = Object.values(chosen).map((a: any) => { const r = qGroup.regionIn(x, a.sites);
+    const own = Object.values(chosen).map((a: any) => { const r = atlasRegion(qGroup, x, a);
       return r ? `${r.tie ? r.tie.map(regionName).join(' / ') : regionName(r.region)} (${a.key})` : null; }).filter(Boolean);
     const head = h('h3', {}, x, info.FullName ? ` · ${info.FullName}` : '', own.length ? h('span', { class: 'hint' }, `  ≙ ${own.join(', ')}`) : null);
     const dataSites = h('details', {}, h('summary', {}, `${use.dataSites.length} reported site${use.dataSites.length === 1 ? '' : 's'} stand for ${x}`),

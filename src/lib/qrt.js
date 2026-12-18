@@ -7,6 +7,7 @@
 //  - the curators' Corrected_RelationCode replaces RelationCode; "-" drops the relation
 //  - only I (identical), S (A inside B) and L (A contains B) are followed: never O (overlap) or E/C (laminae)
 //  - relations found by SORT (PDC_Relation S) are left out [sort: true includes them]
+//  - relations measured from atlas volumes (PDC_Relation V) are followed [volume: false leaves them out]
 //  - a chain has at most maxSteps relations [default 4]; codes combine as I+x = x, S+S = S, L+L = L,
 //    and S with L ends the chain (nothing follows about the two sites)
 //  - between two sites the shortest chain counts; chains of that length keep what they agree on:
@@ -18,10 +19,15 @@
 //      that the identity's site is not related to;
 //      within its own map a site is identical to another only by a relation stated directly (synonyms),
 //      and lies inside or contains another only through the map's own hierarchy
-//  - a site's region in an atlas (a list of sites, such as CHARM level 5): the atlas site it is
-//      identical to, else the most specific atlas site it lies inside (one that contains no other
-//      candidate), else the one reached in the fewest steps; regions tied on all of that are returned
-//      as a tie, unless they are synonyms (identical to each other)
+//  - a site's region in an atlas (a list of sites of one brain map, such as CHARM level 5) is found by an
+//      upward search: chains of I and S only (to the same or a larger area), so that a shorter chain that
+//      contains the region cannot hide one that lies inside it (as in the coverage work of cocomac-data);
+//      from the sites of that map the site is identical to or lies inside, the most specific ones (no other such
+//      site lies inside them), then those reached in the fewest steps; each is lifted to the atlas site
+//      that it is or lies inside, through the map's own hierarchy (a step that does not count towards
+//      the chain length, as the coverage work lifts a CHARM level-6 hit to its level-5 region). Hits
+//      above the atlas level (a CHARM level-3 region for level 5) give nothing. Regions tied on all of
+//      that are returned as a tie, unless they are synonyms (identical to each other)
 
 export const INVERSE = { I: 'I', S: 'L', L: 'S' };
 const FOLLOW = new Set(['I', 'S', 'L']);
@@ -31,28 +37,30 @@ const combine = (a, b) => (a === 'I' ? b : b === 'I' || a === b ? a : null);
  * @param relations [[A, RelationCode, Corrected_RelationCode|null, B, paper, PDC_Relation], ...]
  * @param mapOf     site -> its brain map
  */
-export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune = true } = {}) {
+export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune = true, volume = true } = {}) {
   const rels = [], adj = new Map();
   relations.forEach(([a, code, corrected, b, paper, pdc]) => {
     const c = corrected || code;
-    if (!FOLLOW.has(c) || (pdc === 'S' && !sort) || !a || !b || a === b) return;
+    if (!FOLLOW.has(c) || (pdc === 'S' && !sort) || (pdc === 'V' && !volume) || !a || !b || a === b) return;
     const k = rels.push([a, c, b, paper, pdc]) - 1;
     if (!adj.has(a)) adj.set(a, []);
     if (!adj.has(b)) adj.set(b, []);
     adj.get(a).push([b, c, k]);
     adj.get(b).push([a, INVERSE[c], -1 - k]);
   });
-  const rawCache = new Map(), prunedCache = new Map();
+  const rawCache = new Map(), prunedCache = new Map(), upRawCache = new Map(), upCache = new Map();
   const conflicts = new Map();       // site -> [[other, codes, steps]]
 
-  /** Shortest chains from s, one result per other site: [[other, code, steps, chain], ...] */
-  function raw(s) {
-    if (rawCache.has(s)) return rawCache.get(s);
+  /** Shortest chains from s, one result per other site: [[other, code, steps, chain], ...]; upward: I and S steps only */
+  function raw(s, upward = false) {
+    const cache = upward ? upRawCache : rawCache;
+    if (cache.has(s)) return cache.get(s);
     const best = new Map(), seen = new Set([`${s}\u0000I`]), q = [[s, 'I', []]], out = [], conf = [];
     for (let qi = 0; qi < q.length; qi++) {
       const [site, code, chain] = q[qi];
       if (chain.length === maxSteps) continue;
       for (const [other, c, k] of adj.get(site) || []) {
+        if (upward && c === 'L') continue;
         const nc = combine(code, c), key = `${other}\u0000${nc}`;
         if (nc === null || other === s || seen.has(key)) continue;
         seen.add(key);
@@ -69,19 +77,20 @@ export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune 
       if (code) out.push([other, code, steps, codes.get(code)]);
       else conf.push([other, found.split(''), steps]);
     }
-    rawCache.set(s, out);
-    if (conf.length) conflicts.set(s, conf);
+    cache.set(s, out);
+    if (conf.length && !upward) conflicts.set(s, conf);
     return out;
   }
 
   const related = (a, b) => raw(a).some(([o]) => o === b);
   const endpoints = (k) => { const r = rels[k >= 0 ? k : -1 - k]; return [r[0], r[2]]; };
 
-  /** The chains from s after pruning: [[other, code, steps, chain], ...] */
-  function chains(s) {
-    if (prunedCache.has(s)) return prunedCache.get(s);
-    const out = raw(s);
-    if (!prune) { prunedCache.set(s, out); return out; }
+  /** The chains from s after pruning: [[other, code, steps, chain], ...]; upward: I and S steps only */
+  function chains(s, upward = false) {
+    const cache = upward ? upCache : prunedCache;
+    if (cache.has(s)) return cache.get(s);
+    const out = raw(s, upward);
+    if (!prune) { cache.set(s, out); return out; }
     const byMap = new Map(), drop = new Set(), own = mapOf.get(s);
     for (const e of out) { const m = mapOf.get(e[0]); if (!byMap.has(m)) byMap.set(m, []); byMap.get(m).push(e); }
     for (const [m, es] of byMap) {
@@ -98,34 +107,45 @@ export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune 
         if (es.some((f) => f[2] < e[2] && f[0] !== e[0] && !related(e[0], f[0]))) drop.add(e[0]);
       }
     }
-    if (drop.size) {
+    if (drop.size && !upward) {
       const conf = conflicts.get(s) || [];
       for (const e of out) if (drop.has(e[0])) conf.push([e[0], ['I', 'pruned'], e[2]]);
       conflicts.set(s, conf);
     }
     const kept = out.filter((e) => !drop.has(e[0]));
-    prunedCache.set(s, kept);
+    cache.set(s, kept);
     return kept;
   }
 
-  /** The region of a site in an atlas (a list of sites): {region, code, steps} or {tie: [...], code, steps} or null */
+  /** The atlas sites (of the members) that a site of the same map is or lies inside, through that map's hierarchy. */
+  function liftTo(hit, memberSet) {
+    if (memberSet.has(hit)) return [hit];
+    const m = mapOf.get(hit);
+    return chains(hit).filter(([o, code]) => code === 'S' && memberSet.has(o) && mapOf.get(o) === m).map(([o]) => o);
+  }
+
+  /** The region of a site in an atlas (a list of sites of one map): {region, code, steps} or {tie: [...], code, steps} or null */
   function regionIn(site, members, memberSet = new Set(members)) {
     if (memberSet.has(site)) return { region: site, code: 'I', steps: 0 };
-    const m = new Map(chains(site).map(([o, c, n]) => [o, [c, n]]));
-    const cands = members.filter((o) => m.has(o) && (m.get(o)[0] === 'I' || m.get(o)[0] === 'S')).map((o) => [o, ...m.get(o)]);
-    const ident = cands.filter((c) => c[1] === 'I');
-    let pick = ident.length ? ident : cands;
-    if (!ident.length && pick.length > 1) {            // the most specific: drop a region that contains another candidate
-      const specific = pick.filter((c) => !pick.some((c2) => c2[0] !== c[0] && chains(c2[0]).some(([o, code]) => o === c[0] && code === 'S')));
-      if (specific.length) pick = specific;
-    }
-    if (!pick.length) return null;
-    const fewest = Math.min(...pick.map((c) => c[2]));
-    pick = pick.filter((c) => c[2] === fewest);
-    let names = [...new Set(pick.map((c) => c[0]))];
+    const atlasMap = mapOf.get(members[0]);
+    // the sites of the atlas map that this site is or lies inside
+    let hits = chains(site, true).filter(([o, code]) => (code === 'I' || code === 'S') && mapOf.get(o) === atlasMap).map(([o, code, n]) => [o, code, n]);
+    if (mapOf.get(site) === atlasMap) hits.push([site, 'I', 0]);
+    if (!hits.length) return null;
+    // the most specific: drop a hit that another hit lies inside
+    const inside = (a, b) => chains(a).some(([o, code]) => o === b && code === 'S');
+    const specific = hits.filter((h) => !hits.some((h2) => h2[0] !== h[0] && inside(h2[0], h[0])));
+    if (specific.length) hits = specific;
+    const fewest = Math.min(...hits.map((h) => h[2]));
+    hits = hits.filter((h) => h[2] === fewest);
+    // lift each to its atlas site; hits above the atlas level give none
+    const found = [];
+    for (const [o, code, n] of hits) for (const r of liftTo(o, memberSet)) found.push([r, r === o ? code : 'S', n]);
+    if (!found.length) return null;
+    let names = [...new Set(found.map((c) => c[0]))];
     // synonyms (sites identical to each other, such as PHT00-36 and PHT00-TL) are one region: the first name
     names = names.filter((n, i) => !names.slice(0, i).some((p) => chains(p).some(([o, code]) => o === n && code === 'I')));
-    return names.length === 1 ? { region: names[0], code: pick[0][1], steps: pick[0][2] } : { tie: names.sort(), code: pick[0][1], steps: fewest };
+    return names.length === 1 ? { region: names[0], code: found.find((c) => c[0] === names[0])[1], steps: fewest } : { tie: names.sort(), code: found[0][1], steps: fewest };
   }
 
   return { rels, raw, chains, regionIn, conflicts, related };

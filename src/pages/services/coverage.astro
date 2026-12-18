@@ -1,0 +1,162 @@
+---
+// Coverage of an atlas by tracer injections: per region, the anterograde and retrograde injections
+// placed there. Successor of the relation route of coverage_report.py in cocomac-data (its volume route
+// is now data: relations with PDC_Relation V). Rules: src/lib/qrt.js (placement) and
+// src/lib/connectivity.js (coverage). Data: build/connectivity/ and vocabulary/tracers.json of cocomac-data.
+import FancyLayout from '../../layouts/FancyLayout.astro';
+import F99Styles from '../../components/F99Styles.astro';
+---
+<FancyLayout href="services/coverage/">
+  <F99Styles />
+  <form class="applet" id="cvform">
+    <table><tbody>
+      <tr><td><label for="atlas">Atlas</label></td><td><select id="atlas" name="atlas"><option>Loading…</option></select></td></tr>
+      <tr><td>Placing injections</td><td>
+        chains of at most <select name="steps"><option>1</option><option>2</option><option>3</option><option selected>4</option></select> relations;
+        <label><input type="checkbox" name="volume" value="1" checked /> relations measured from atlas volumes</label>;
+        <label><input type="checkbox" name="prune" value="1" checked /> drop chains that contradict closer ones</label>;
+        <label><input type="checkbox" name="sort" value="1" /> SORT relations</label></td></tr>
+      <tr><td>Count</td><td>
+        <label><input type="checkbox" name="large" value="1" checked /> large injections (spread into neighbouring sites)</label><br />
+        <label><input type="checkbox" name="ties" value="1" checked /> an injection between equally good regions in each of them</label></td></tr>
+    </tbody></table>
+    <button type="submit" disabled>Show coverage</button>
+  </form>
+
+  <div class="f99-status" id="status"></div>
+  <div class="f99-actions" id="actions" hidden>
+    <button type="button" id="dltsv">Download placements (TSV)</button>
+  </div>
+  <div id="result"></div>
+
+  <details class="note">
+    <summary>How injections are placed</summary>
+    <p>Each injection with a tracer of known direction (anterograde, retrograde or both, from the tracer vocabulary)
+    is placed in the atlas region that its reported site lies in: through chains of relations between brain maps that
+    only go to the same or a larger area (identical, or inside), lifted to the atlas level through the atlas's own
+    hierarchy. Of several hits the most specific one counts, then the one reached in the fewest steps. Overlaps are never
+    used; relations measured from the fitted atlas volumes (PDC V) and relations found by SORT are options.
+    An injection reported again in a later paper (SameAs) counts once. With the same settings (no pruning, ties counted,
+    volume relations on or off) this gives the relation route of the coverage report of cocomac-data.</p>
+  </details>
+</FancyLayout>
+
+<script>
+  import { createQrt } from '../../lib/qrt.js';
+  import { coverage } from '../../lib/connectivity.js';
+  import { download } from '../../lib/f99-client.js';
+
+  const DATA = (() => { const d = new URLSearchParams(location.search).get('data');
+    return d ? (d.endsWith('/') ? d : d + '/') : 'https://rbakker.github.io/cocomac-data/'; })();
+  const C = DATA + 'build/connectivity/';
+  const cache = new Map();
+  const getJson = (url: string) => { if (!cache.has(url)) cache.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); })); return cache.get(url); };
+  const form = document.getElementById('cvform') as HTMLFormElement;
+  const status = document.getElementById('status')!, result = document.getElementById('result')!, actions = document.getElementById('actions')!;
+  const setStatus = (m: string, err = false) => { status.textContent = m; status.classList.toggle('error', err); };
+  const h = (tag: string, attrs: Record<string, any> = {}, ...kids: any[]) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }
+    for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+    return e;
+  };
+  const name = (r: string) => (r.startsWith('P5_') ? r.slice(3) : r.slice(r.indexOf('-') + 1));
+  let sites: any[], atlases: any, relations: any[], conn: any, directionOf: Record<string, string>, commit: any, last: any = null;
+  const qrts = new Map<string, any>();
+  const qrtFor = (o: any) => { const k = JSON.stringify(o); if (!qrts.has(k)) qrts.set(k, createQrt(relations, new Map(sites.map((s) => [s.BrainSite, s.map])), o)); return qrts.get(k); };
+
+  async function init() {
+    [sites, atlases] = await Promise.all([getJson(DATA + 'build/cocomac-db/brainsites.json'), getJson(C + 'atlases.json')]);
+    const sel = form.elements.namedItem('atlas') as HTMLSelectElement;
+    sel.replaceChildren(...['cortical', 'subcortical'].map((g) => h('optgroup', { label: g },
+      ...Object.entries(atlases[g]).map(([k, v]: any) => h('option', { value: `${g}:${k}` }, `${k}: ${v.label}`)))));
+    const q = new URLSearchParams(location.search);
+    sel.value = q.get('atlas') || 'cortical:CHARM-5';
+    if (q.has('steps')) (form.elements.namedItem('steps') as HTMLSelectElement).value = q.get('steps')!;
+    for (const k of ['volume', 'prune', 'sort', 'large', 'ties']) if (q.has(k)) (form.elements.namedItem(k) as HTMLInputElement).checked = q.get(k) === '1';
+    form.querySelector('button')!.disabled = false;
+    setStatus('');
+    run();
+  }
+
+  async function run() {
+    const fd = new FormData(form), key = String(fd.get('atlas')), [g, a] = key.split(':'), atlas = atlases[g][a];
+    const rules = { maxSteps: Number(fd.get('steps') || 4), volume: fd.has('volume'), prune: fd.has('prune'), sort: fd.has('sort') };
+    const opts = { large: fd.has('large'), ties: fd.has('ties') ? 'each' : 'none' };
+    setStatus('Placing injections…'); result.replaceChildren(); actions.hidden = true;
+    try {
+      [relations, conn, commit] = await Promise.all([getJson(C + 'relations.json'), getJson(C + 'connectivity.json'), getJson(DATA + 'build/commit.json').catch(() => null)]);
+      directionOf = Object.fromEntries((await getJson(DATA + 'vocabulary/tracers.json')).rows.map((r: any) => [r.Abbreviation, r.Direction]));
+      const cov = coverage(qrtFor(rules), conn, directionOf, atlas, opts);
+      last = { key, cov, rules, opts };
+      render(atlas, cov);
+      const qs = new URLSearchParams({ atlas: key, steps: String(rules.maxSteps), volume: rules.volume ? '1' : '0', prune: rules.prune ? '1' : '0',
+        sort: rules.sort ? '1' : '0', large: opts.large ? '1' : '0', ties: opts.ties === 'each' ? '1' : '0' });
+      const d = new URLSearchParams(location.search).get('data'); if (d) qs.set('data', d);
+      history.replaceState(null, '', `${location.pathname}?${qs}`);
+      setStatus(`Data commit ${commit ? commit.sha.slice(0, 7) + ' (' + commit.date.slice(0, 10) + ')' : 'unknown'}.`);
+      actions.hidden = false;
+    } catch (e) { setStatus(String(e), true); }
+  }
+
+  function render(atlas: any, cov: any) {
+    const groupOf = atlas.group_of, notInVol = new Set(atlas.not_in_volume || []);
+    const regions = [...new Set(groupOf ? atlas.sites.map((s: string) => groupOf[s]) : atlas.sites)] as string[];
+    const st = (r: any) => (!r ? 'none' : r.antero.length && r.retro.length ? 'both' : r.antero.length ? 'antero' : 'retro');
+    const counted = regions.filter((r) => !notInVol.has(r));
+    const n: Record<string, number> = { both: 0, antero: 0, retro: 0, none: 0 };
+    for (const r of counted) n[st(cov.regions.get(r))]++;
+    const distinct = (arr: any[]) => new Set(arr.map((e) => e.iid)).size;
+    const summary = h('p', {}, `${cov.placed} of ${cov.total} injections placed (${Math.round(100 * cov.placed / cov.total)}%). `,
+      `Of ${counted.length} regions: `, h('span', { class: 'cv both' }, `${n.both} both directions`), ', ',
+      h('span', { class: 'cv antero' }, `${n.antero} anterograde only`), ', ', h('span', { class: 'cv retro' }, `${n.retro} retrograde only`), ', ',
+      h('span', { class: 'cv none' }, `${n.none} none`), notInVol.size ? h('span', { class: 'hint' }, ` (not counted: ${[...notInVol].map(name).join(', ')}, without voxels in the fitted volume)`) : '.');
+    const evidence = (list: any[]) => h('table', { class: 'result evidence' },
+      h('tr', {}, ...['injection', 'paper', 'tracer', 'direction', 'reported site', 'placed'].map((t) => h('th', {}, t))),
+      ...list.map((e) => h('tr', {}, h('td', {}, e.iid), h('td', {}, `${e.inj.Paper}${e.inj.Year ? ' (' + e.inj.Year + ')' : ''}`), h('td', {}, e.inj.Tracer || ''),
+        h('td', {}, e.dir), h('td', {}, e.inj.BrainSite), h('td', {}, e.steps ? `${e.code === 'I' ? 'is' : 'lies inside'}, ${e.steps} step${e.steps > 1 ? 's' : ''}` : 'itself', e.tie ? ` (tie: ${e.tie.map(name).join(' / ')})` : ''))));
+    const table = h('table', { class: 'result cvtable' },
+      h('tr', {}, ...['region', 'anterograde', 'retrograde', ''].map((t) => h('th', {}, t))),
+      ...regions.flatMap((r) => {
+        const c = cov.regions.get(r), s = notInVol.has(r) ? 'novol' : st(c);
+        const row = h('tr', { class: `cv ${s}` }, h('td', {}, name(r), notInVol.has(r) ? h('span', { class: 'hint' }, ' not in volume') : null),
+          h('td', {}, c ? distinct(c.antero) : 0), h('td', {}, c ? distinct(c.retro) : 0),
+          h('td', {}, c ? h('details', {}, h('summary', {}, 'injections'), evidence([...c.antero, ...c.retro.filter((e: any) => !c.antero.includes(e))])) : ''));
+        return [row];
+      }));
+    // the sites most often left unplaced: where a relation would help most
+    const bySite = new Map<string, number>();
+    for (const u of cov.unplaced) bySite.set(u.inj.BrainSite, (bySite.get(u.inj.BrainSite) || 0) + 1);
+    const top = [...bySite].sort((a, b) => b[1] - a[1]).slice(0, 40);
+    const unplaced = h('details', {}, h('summary', {}, `${cov.unplaced.length} injections not placed; the reported sites most often among them`),
+      h('ul', { class: 'cols' }, ...top.map(([s, k]) => h('li', {}, h('a', { href: `../axonal_projections/?site=${encodeURIComponent(s)}` }, s), h('span', { class: 'hint' }, ` ×${k}`)))));
+    result.replaceChildren(summary, h('div', { class: 'f99-output' }, table), unplaced);
+  }
+
+  document.getElementById('dltsv')!.addEventListener('click', () => {
+    if (!last) return;
+    const rows = ['injection\tpaper\tyear\ttracer\tdirection\treported_site\tregion\tcode\tsteps\ttie'];
+    const seen = new Set<string>();
+    for (const [r, c] of last.cov.regions) for (const e of [...c.antero, ...c.retro]) { const k = e.iid + '\t' + r; if (seen.has(k)) continue; seen.add(k);
+      rows.push([e.iid, e.inj.Paper, e.inj.Year ?? '', e.inj.Tracer ?? '', e.dir, e.inj.BrainSite, r, e.code, e.steps, e.tie ? e.tie.join(' / ') : ''].join('\t')); }
+    for (const u of last.cov.unplaced) rows.push([u.iid, u.inj.Paper, u.inj.Year ?? '', u.inj.Tracer ?? '', u.dir, u.inj.BrainSite, '', '', '', u.tie ? u.tie.join(' / ') : ''].join('\t'));
+    download(rows.join('\n') + '\n', `cocomac_coverage_${last.key.split(':')[1]}${commit ? '_' + commit.sha.slice(0, 7) : ''}.tsv`, 'text/tab-separated-values');
+  });
+  form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
+  form.addEventListener('change', () => run());
+  setStatus('Loading…');
+  init().catch((e) => setStatus(`Could not load the data from ${DATA}: ${e}`, true));
+</script>
+
+<style is:global>
+table.cvtable td { text-align: left; vertical-align: top; }
+table.cvtable td:nth-child(2), table.cvtable td:nth-child(3) { text-align: right; }
+tr.cv.both td:first-child, span.cv.both { border-left: 6px solid #3a8a3a; padding-left: 4px; }
+tr.cv.antero td:first-child, span.cv.antero { border-left: 6px solid #2f6db5; padding-left: 4px; }
+tr.cv.retro td:first-child, span.cv.retro { border-left: 6px solid #c07a12; padding-left: 4px; }
+tr.cv.none td:first-child, span.cv.none { border-left: 6px solid #bbb; padding-left: 4px; }
+tr.cv.novol td { color: #999; }
+table.evidence td { text-align: left; }
+ul.cols { columns: 3 16em; font-size: 90%; }
+.hint { color: #666; font-size: 90%; }
+</style>

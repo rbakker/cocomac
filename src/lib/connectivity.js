@@ -40,7 +40,7 @@ const SUBCORTICAL = new Set(['Nucl_SubCtx']);
  * any other site in the cortical one first; the other atlas is the fallback.
  */
 export function createGrouping(q, chosen, siteInfo) {
-  const atl = ['cortical', 'subcortical'].filter((g) => chosen[g]).map((g) => ({ g, key: chosen[g].key, sites: chosen[g].sites, set: new Set(chosen[g].sites) }));
+  const atl = ['cortical', 'subcortical'].filter((g) => chosen[g]).map((g) => ({ g, key: chosen[g].key, sites: chosen[g].sites, set: new Set(chosen[g].sites), groupOf: chosen[g].groupOf || chosen[g].group_of }));
   const cache = new Map();
   return function regionOf(site) {
     if (!atl.length) return { region: site, atlas: null };
@@ -48,10 +48,47 @@ export function createGrouping(q, chosen, siteInfo) {
     const info = siteInfo.get(site), sub = info && SUBCORTICAL.has(info.SiteClass);
     const order = sub ? [...atl].reverse() : atl;
     let r = null;
-    for (const a of order) { const x = q.regionIn(site, a.sites, a.set); if (x) { r = { ...x, atlas: a.key }; break; } }
+    for (const a of order) { const x = atlasRegion(q, site, a); if (x) { r = { ...x, atlas: a.key }; break; } }
     cache.set(site, r);
     return r;
   };
+}
+/** A site's region in one atlas {sites, set?, groupOf?}; with groupOf the region is the site's group (PHT00-5). */
+export function atlasRegion(q, site, atlas) {
+  const r = q.regionIn(site, atlas.sites, atlas.set || (atlas.set = new Set(atlas.sites)));
+  const groupOf = atlas.groupOf || atlas.group_of;         // group_of in atlases.json
+  if (!r || !groupOf) return r;
+  const names = [...new Set((r.tie || [r.region]).map((x) => groupOf[x] || x))].sort();
+  return names.length === 1 ? { ...r, region: names[0], tie: undefined } : { ...r, tie: names };
+}
+
+/**
+ * Coverage of an atlas by injections: per region, the injections placed there, by tracer direction.
+ * directionOf: tracer -> anterograde | retrograde | bidirectional; injections with another tracer are left out.
+ * An injection reported again (SameAs) counts once. opts: ties ('each': in each tied region, 'none': unplaced),
+ * large (include injections that spread into neighbouring sites; default true).
+ */
+export function coverage(q, conn, directionOf, atlas, opts = {}) {
+  const ties = opts.ties || 'each', regions = new Map(), unplaced = [];
+  let total = 0, placed = 0;
+  for (const [iid, inj] of Object.entries(conn.injections)) {
+    if (inj.SameAs && conn.injections[inj.SameAs]) continue;       // counted with its first report
+    const dir = directionOf[inj.Tracer];
+    if (!['anterograde', 'retrograde', 'bidirectional'].includes(dir)) continue;
+    if (opts.large === false && isLarge(inj)) continue;
+    total++;
+    const r = atlasRegion(q, inj.BrainSite, atlas);
+    const names = !r ? [] : r.tie ? (ties === 'each' ? r.tie : []) : [r.region];
+    if (!names.length) { unplaced.push({ iid, inj, dir, tie: r && r.tie }); continue; }
+    placed++;
+    for (const n of names) {
+      if (!regions.has(n)) regions.set(n, { region: n, antero: [], retro: [] });
+      const g = regions.get(n), e = { iid, inj, dir, code: r.code, steps: r.steps, tie: r.tie || null };
+      if (dir !== 'retrograde') g.antero.push(e);
+      if (dir !== 'anterograde') g.retro.push(e);
+    }
+  }
+  return { total, placed, regions, unplaced };
 }
 export const groupName = (r) => (!r ? null : r.tie ? r.tie.join(' / ') : r.region);
 

@@ -59,7 +59,9 @@ export function atlasRegion(q, site, atlas) {
   const groupOf = atlas.groupOf || atlas.group_of;         // group_of in atlases.json
   if (!r || !groupOf) return r;
   const names = [...new Set((r.tie || [r.region]).map((x) => groupOf[x] || x))].sort();
-  return names.length === 1 ? { ...r, region: names[0], tie: undefined } : { ...r, tie: names };
+  const paths = {};                                          // the paths, keyed by group
+  for (const [n, pth] of Object.entries(r.paths || {})) { const gname = groupOf[n] || n; if (!paths[gname]) paths[gname] = { ...pth, member: n }; }
+  return names.length === 1 ? { ...r, region: names[0], tie: undefined, paths } : { ...r, tie: names, paths };
 }
 
 /**
@@ -125,6 +127,8 @@ export function evidenceFor(x, q, conn, opts = {}) {
 }
 
 const DENS = { '1': 1, '2': 2, '3': 3, X: 0.5 };
+/** A laminar pattern such as "333X22" says something when it has a layer other than ? (unknown). */
+export const hasLaminae = (p) => !!p && /[^?,\s]/.test(p);
 
 /** Evidence grouped by direction and by the partner's region in the chosen atlases. */
 export function groupEvidence(evidence, regionOf) {
@@ -144,6 +148,16 @@ export function groupEvidence(evidence, regionOf) {
       g.papers = new Set(present.map((e) => e.inj.Paper)).size;
       g.absentInjections = new Set(g.evidence.filter((e) => e.absent).map((e) => canonical(e.iid, e.inj))).size;
       g.maxDensity = present.reduce((m, e) => Math.max(m, DENS[String(e.label[4])] || 0), 0);
+      // per independent injection: its strongest label, and whether any of its labels has laminar data
+      const best = new Map(), laminar = new Set();
+      for (const e of present) {
+        const k = canonical(e.iid, e.inj);
+        best.set(k, Math.max(best.get(k) || 0, DENS[String(e.label[4])] || 0));
+        if (hasLaminae(e.label[6])) laminar.add(k);
+      }
+      g.byDensity = { dense: 0, moderate: 0, sparse: 0, unspecified: 0 };
+      for (const d of best.values()) g.byDensity[d === 3 ? 'dense' : d === 2 ? 'moderate' : d === 1 ? 'sparse' : 'unspecified']++;
+      g.laminar = laminar.size;
     }
     result[dir] = [...groups.values()].sort((a, b) =>
       (a.region === null) - (b.region === null) || b.injections - a.injections || b.maxDensity - a.maxDensity ||
@@ -172,7 +186,7 @@ export function evidenceRows(x, evidence, regionOf) {
     const r = regionOf(e.partner);
     return {
       site: x, direction: e.dir === 'in' ? 'incoming' : 'outgoing', partner: e.partner, partner_region: groupName(r) || '',
-      label: e.absent ? 'absent' : 'present', density: e.label[4] ?? '', label_extent: e.label[5] ?? '',
+      label: e.absent ? 'absent' : 'present', density: e.label[4] ?? '', label_extent: e.label[5] ?? '', laminae: e.label[6] ?? '',
       tracing: e.label[1] === 'T' ? 'anterograde' : 'retrograde', label_hemisphere: e.label[2] ?? '',
       injection: e.iid, same_as: e.inj.SameAs || '', paper: e.inj.Paper, year: e.inj.Year ?? '', tracer: e.inj.Tracer ?? '',
       injection_site: e.inj.BrainSite, labelled_site: e.label[3], injection_extent: e.inj.EC ?? '', large_injection: e.large ? 1 : 0,

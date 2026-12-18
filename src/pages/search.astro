@@ -1,0 +1,25 @@
+---
+import FancyLayout from '../layouts/FancyLayout.astro';
+import { url } from '../data/pages';
+const services = [
+  { href: 'services/axonal_projections/', title: 'Axonal projections', text: 'find all efferents and afferents of a given brain site in CoCoMac' },
+  { href: 'services/connectivity_matrix/', title: 'Connectome construction', text: "construct a connectome in one of CoCoMac's atlases that have been ported to the NMT v2 template space", soon: true },
+  { href: 'editor/', title: 'Browse raw data', text: 'view each publication as it is entered in the CoCoMac database' },
+];
+---
+<FancyLayout href="search/">
+  <dl class="services">
+    {services.map((s) => (
+      <>
+        <dt><a href={url(s.href)}>{s.title}</a>{s.soon && <span class="soon"> (temporarily unavailable)</span>}</dt>
+        <dd>{s.text[0].toUpperCase() + s.text.slice(1)}.</dd>
+      </>
+    ))}
+  </dl>
+</FancyLayout>
+
+<style>
+.services dt { font-size: 110%; font-weight: bold; margin-top: 1em; }
+.services dd { margin: 0.2em 0 0 1.5em; }
+.soon { font-weight: normal; color: #888; font-size: 85%; }
+</style>

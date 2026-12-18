@@ -126,11 +126,11 @@ export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune 
 
   /** The region of a site in an atlas (a list of sites of one map): {region, code, steps} or {tie: [...], code, steps} or null */
   function regionIn(site, members, memberSet = new Set(members)) {
-    if (memberSet.has(site)) return { region: site, code: 'I', steps: 0 };
+    if (memberSet.has(site)) return { region: site, code: 'I', steps: 0, paths: { [site]: { chain: [], via: site } } };
     const atlasMap = mapOf.get(members[0]);
     // the sites of the atlas map that this site is or lies inside
-    let hits = chains(site, true).filter(([o, code]) => (code === 'I' || code === 'S') && mapOf.get(o) === atlasMap).map(([o, code, n]) => [o, code, n]);
-    if (mapOf.get(site) === atlasMap) hits.push([site, 'I', 0]);
+    let hits = chains(site, true).filter(([o, code]) => (code === 'I' || code === 'S') && mapOf.get(o) === atlasMap).map(([o, code, n, chain]) => [o, code, n, chain]);
+    if (mapOf.get(site) === atlasMap) hits.push([site, 'I', 0, []]);
     if (!hits.length) return null;
     // the most specific: drop a hit that another hit lies inside
     const inside = (a, b) => chains(a).some(([o, code]) => o === b && code === 'S');
@@ -140,15 +140,28 @@ export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune 
     hits = hits.filter((h) => h[2] === fewest);
     // lift each to its atlas site; hits above the atlas level give none
     const found = [];
-    for (const [o, code, n] of hits) for (const r of liftTo(o, memberSet)) found.push([r, r === o ? code : 'S', n]);
+    for (const [o, code, n, chain] of hits) for (const r of liftTo(o, memberSet)) found.push([r, r === o ? code : 'S', n, chain, o]);
     if (!found.length) return null;
     let names = [...new Set(found.map((c) => c[0]))];
     // synonyms (sites identical to each other, such as PHT00-36 and PHT00-TL) are one region: the first name
     names = names.filter((n, i) => !names.slice(0, i).some((p) => chains(p).some(([o, code]) => o === n && code === 'I')));
-    return names.length === 1 ? { region: names[0], code: found.find((c) => c[0] === names[0])[1], steps: fewest } : { tie: names.sort(), code: found[0][1], steps: fewest };
+    // how each region was reached: the chain to the hit, and the hit (the region itself, or a site inside it in the atlas map)
+    const paths = Object.fromEntries(names.map((n) => { const f = found.find((c) => c[0] === n); return [n, { chain: f[3], via: f[4] }]; }));
+    return names.length === 1 ? { region: names[0], code: found.find((c) => c[0] === names[0])[1], steps: fewest, paths }
+                              : { tie: names.sort(), code: found[0][1], steps: fewest, paths };
   }
 
   return { rels, raw, chains, regionIn, conflicts, related };
+}
+
+const WORDS = { I: 'is identical to', S: 'lies inside', L: 'contains', O: 'overlaps' };
+/** A chain as readable lines, one relation each: "A lies inside B (stated in paper)". */
+export function chainLines(rels, chain) {
+  return chain.map((k) => {
+    const r = rels[k >= 0 ? k : -1 - k]; if (!r) return '?';
+    const [a, c, b, paper] = r, [x, code, y] = k >= 0 ? [a, c, b] : [b, INVERSE[c], a];
+    return `${x} ${WORDS[code] || code} ${y}  (${paper})`;
+  });
 }
 
 /** A chain as text: "A I B (paper) → B S C (paper)". */

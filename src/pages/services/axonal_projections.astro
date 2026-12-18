@@ -61,8 +61,8 @@ import F99Styles from '../../components/F99Styles.astro';
 </FancyLayout>
 
 <script>
-  import { evidenceFor, groupEvidence, usage, evidenceRows, createGrouping, atlasRegion } from '../../lib/connectivity.js';
-  import { createQrt, chainText as chainTextOf } from '../../lib/qrt.js';
+  import { evidenceFor, groupEvidence, usage, evidenceRows, createGrouping, atlasRegion, hasLaminae } from '../../lib/connectivity.js';
+  import { createQrt, chainLines } from '../../lib/qrt.js';
   import { download } from '../../lib/f99-client.js';
 
   const DATA = (() => { const d = new URLSearchParams(location.search).get('data');
@@ -89,12 +89,29 @@ import F99Styles from '../../components/F99Styles.astro';
   const regionName = (r: string | null) => (r ? r.split(' / ').map((x) => (x.startsWith('P5_') ? x.slice(3) : x.slice(x.indexOf('-') + 1))).join(' / ') : 'unmapped');
   const atlasShort = (k: string) => k;
 
-  const chainText = (chain: number[]) => chainTextOf(rels, chain);
+  let siteLabel = (s: any) => s.BrainSite;
+  // the relations of a chain, one per line, for the yellow box (data-tip) shown on hover
+  const chainTip = (head: string, chain: number[], tail?: string) => [head, ...chainLines(rels, chain), tail].filter(Boolean).join('\n');
+  // how x reaches its region in an atlas: the chain, then (if needed) the atlas's own hierarchy
+  const regionTip = (x: string, region: string, pth: any, atlasKey: string) => {
+    if (!pth) return '';
+    const member = pth.member || region;                       // the atlas site; differs from the region in a grouped atlas (PHT00-5)
+    const lift = [pth.via !== member ? `${pth.via} lies inside ${member}  (${atlasKey} hierarchy)` : '',
+                  member !== region ? `${member} is grouped in ${regionName(region)}  (${atlasKey})` : ''].filter(Boolean).join('\n');
+    return chainTip(`${x} ≙ ${regionName(region)} (${atlasKey})`, pth.chain, lift) + (pth.chain.length || lift ? '' : '\n(the site itself)');
+  };
 
   async function init() {
-    [sites, atlases] = await Promise.all([getJson(DATA + 'build/cocomac-db/brainsites.json'), getJson(Q + 'atlases.json')]);
+    let catalog: any[];
+    [sites, atlases, catalog] = await Promise.all([getJson(DATA + 'build/cocomac-db/brainsites.json'), getJson(Q + 'atlases.json'),
+      getJson(DATA + 'build/catalog.json').catch(() => [])]);
     siteInfo = new Map(sites.map((s) => [s.BrainSite, s]));
-    document.getElementById('sitelist')!.replaceChildren(...sites.map((s) => h('option', { value: s.BrainSite }, s.FullName || '')));
+    const papers = new Map(catalog.map((p: any) => [p.TextID, p]));
+    // "Authors Year" of the paper that defines a site's map
+    const cite = (map: string) => { const p = papers.get(map); return p ? `${p.Authors || map}${p.Year ? ' ' + p.Year : ''}` : map; };
+    siteLabel = (s: any) => `${s.BrainSite}: ${s.FullName || s.BrainSite.slice(s.map.length + 1)} (${cite(s.map)})`;
+    // the label carries the site's ID too: some browsers show only the label of an option
+    document.getElementById('sitelist')!.replaceChildren(...sites.map((s) => h('option', { value: s.BrainSite, label: siteLabel(s) })));
     const fill = (sel: HTMLSelectElement, group: string, def: string) => {
       sel.replaceChildren(h('option', { value: '' }, '(none: partners by their own names)'),
         ...Object.entries(atlases[group]).map(([k, v]: any) => h('option', { value: `${group}:${k}` }, `${k}: ${v.label}`)));
@@ -104,7 +121,7 @@ import F99Styles from '../../components/F99Styles.astro';
     fill(form.elements.namedItem('subcortical') as HTMLSelectElement, 'subcortical', 'SARM-5');
     const siteInput = form.elements.namedItem('site') as HTMLInputElement;
     siteInput.placeholder = `one of ${sites.length} brain sites, e.g. BP89-25`;
-    siteInput.addEventListener('input', () => { const s = siteInfo.get(siteInput.value.trim()); document.getElementById('sitehint')!.textContent = s ? `${s.FullName || ''} · ${s.map}` : ''; });
+    siteInput.addEventListener('input', () => { const s = siteInfo.get(siteInput.value.trim()); document.getElementById('sitehint')!.textContent = s ? siteLabel(s).slice(s.BrainSite.length + 2) : ''; });
     // settings from the address (also the old ?axonOriginList=<one site>)
     const q = new URLSearchParams(location.search);
     const site = q.get('site') || ((q.get('axonOriginList') || '').includes('-') && !(q.get('axonOriginList') || '').includes(',') ? q.get('axonOriginList') : null);
@@ -148,11 +165,16 @@ import F99Styles from '../../components/F99Styles.astro';
 
   function render(x: string, info: any, ev: any[], groups: any, use: any, keys: string[], regionOf: any, chosen: any, qGroup: any) {
     const own = Object.values(chosen).map((a: any) => { const r = atlasRegion(qGroup, x, a);
-      return r ? `${r.tie ? r.tie.map(regionName).join(' / ') : regionName(r.region)} (${a.key})` : null; }).filter(Boolean);
-    const head = h('h3', {}, x, info.FullName ? ` · ${info.FullName}` : '', own.length ? h('span', { class: 'hint' }, `  ≙ ${own.join(', ')}`) : null);
+      if (!r) return null;
+      const names = r.tie || [r.region];
+      return h('span', {}, ...names.flatMap((n: string, i: number) => [i ? ' / ' : '', h('span', { class: 'tip', 'data-tip': regionTip(x, n, r.paths && r.paths[n], a.key) }, regionName(n))]), ` (${a.key})`);
+    }).filter(Boolean);
+    const head = h('h3', {}, x, info.FullName ? ` · ${info.FullName}` : '',
+      own.length ? h('span', { class: 'hint' }, '  ≙ ', ...own.flatMap((o: any, i: number) => (i ? [', ', o] : [o]))) : null);
     const dataSites = h('details', {}, h('summary', {}, `${use.dataSites.length} reported site${use.dataSites.length === 1 ? '' : 's'} stand for ${x}`),
-      h('ul', { class: 'cols' }, ...use.dataSites.map((d: any) => h('li', { title: d.chain.length ? chainText(d.chain) : 'the site itself' },
-        d.site, h('span', { class: 'hint' }, d.steps ? ` ${CODE[d.code]} ${x}, ${d.steps} step${d.steps > 1 ? 's' : ''}` : ' (itself)')))));
+      h('ul', { class: 'cols' }, ...use.dataSites.map((d: any) => h('li', {},
+        h('span', { class: 'tip', 'data-tip': d.chain.length ? chainTip(`${d.site} ${CODE[d.code]} ${x}:`, d.chain) : 'the site itself' }, d.site),
+        h('span', { class: 'hint' }, d.steps ? ` ${CODE[d.code]} ${x}, ${d.steps} step${d.steps > 1 ? 's' : ''}` : ' (itself)')))));
     const usageP = h('p', {}, `As injection site: ${use.injections} injection${use.injections === 1 ? '' : 's'} in ${use.injectionPapers} paper${use.injectionPapers === 1 ? '' : 's'}. `,
       `As labelled site: ${use.labelledSites} label${use.labelledSites === 1 ? '' : 's'} in ${use.labelPapers} paper${use.labelPapers === 1 ? '' : 's'}.`);
     result.replaceChildren(head, usageP, dataSites,
@@ -166,11 +188,22 @@ import F99Styles from '../../components/F99Styles.astro';
       groups.length ? groups.map((g) => groupView(g, dir, x)) : h('p', { class: 'hint' }, 'No evidence.'));
   }
 
+  // "8 papers, 6 dense, 2 unspecified strength, 1 with laminar data" (counts of independent injections)
+  function summaryText(g: any) {
+    const n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    const b = g.byDensity, parts: string[] = [];
+    for (const k of ['dense', 'moderate', 'sparse']) if (b[k]) parts.push(`${b[k]} ${k}`);
+    if (b.unspecified) parts.push(`${b.unspecified} unspecified strength`);
+    if (g.laminar) parts.push(`${g.laminar} with laminar data`);
+    // the counts are of injections; when they differ from the papers (several per paper, or one reported twice), say so
+    return g.injections === g.papers ? [n(g.papers, 'paper'), ...parts].join(', ')
+                                     : `${n(g.papers, 'paper')}, ${n(g.injections, 'injection')}: ${parts.join(', ')}`;
+  }
+
   function groupView(g: any, dir: string, x: string) {
-    const dens = g.maxDensity >= 1 ? DENS[String(g.maxDensity)] : g.maxDensity > 0 ? 'present' : null;
     const summary = h('summary', { class: g.injections ? '' : 'absentonly' }, h('b', {}, regionName(g.region)),
       g.atlas ? h('span', { class: 'hint' }, ` ${atlasShort(g.atlas)}${g.tie ? ', equally good' : ''}`) : null, '  ',
-      g.injections ? `${g.injections} injection${g.injections > 1 ? 's' : ''}, ${g.papers} paper${g.papers > 1 ? 's' : ''}${dens ? ', strongest ' + dens : ''}` : 'absent only',
+      g.injections ? summaryText(g) : 'absent only',
       g.absentInjections && g.injections ? h('span', { class: 'hint' }, `; absent in ${g.absentInjections}`) : null);
     const partners = h('p', { class: 'partners' }, ...[...g.partners.keys()].sort().map((p: string) => {
       const n = g.evidence.filter((e: any) => e.partner === p).length, s = siteInfo.get(p);
@@ -178,7 +211,7 @@ import F99Styles from '../../components/F99Styles.astro';
     }));
     const rows = [...g.evidence].sort((a: any, b: any) => a.absent - b.absent || (b.inj.Year || 0) - (a.inj.Year || 0));
     const table = h('table', { class: 'result evidence' },
-      h('tr', {}, ...['paper', 'injection', 'tracer', 'tracing', 'labelled site', 'label', 'extent', `${x} matched as`, 'notes'].map((t) => h('th', {}, t))),
+      h('tr', {}, ...['paper', 'injection', 'tracer', 'tracing', 'labelled site', 'label', 'extent', 'layers', `${x} matched as`, 'notes'].map((t) => h('th', {}, t))),
       ...rows.map((e: any) => h('tr', { class: e.absent ? 'absent' : '' },
         h('td', {}, `${e.inj.Paper}${e.inj.Year ? ' (' + e.inj.Year + ')' : ''}`),
         h('td', { title: `injection site ${e.inj.BrainSite}` }, e.iid),
@@ -187,7 +220,9 @@ import F99Styles from '../../components/F99Styles.astro';
         h('td', {}, e.label[3]),
         h('td', {}, DENS[String(e.label[4])] || (e.absent ? 'absent' : String(e.label[4] ?? ''))),
         h('td', {}, e.label[5] || ''),
-        h('td', { title: e.xChain.length ? chainText(e.xChain) : '' }, `${e.xRole === 'injection' ? 'injection' : 'label'}: ${e.xSite}`,
+        h('td', { title: hasLaminae(e.label[6]) ? 'laminar pattern, layers 1 to 6: 0 none, 1 sparse, 2 moderate, 3 dense, X present, ? unknown' : '' }, hasLaminae(e.label[6]) ? h('code', {}, e.label[6]) : ''),
+        h('td', {}, h('span', e.xChain.length ? { class: 'tip', 'data-tip': chainTip(`${e.xSite} ${CODE[e.xCode]} ${x}:`, e.xChain) } : {},
+          `${e.xRole === 'injection' ? 'injection' : 'label'}: ${e.xSite}`),
           e.xSteps ? h('span', { class: 'hint' }, ` ${CODE[e.xCode]}, ${e.xSteps} step${e.xSteps > 1 ? 's' : ''}`) : null),
         h('td', {}, [e.large ? 'large injection' : null, e.label[2] === 'C' ? 'contralateral' : null, e.inj.SameAs ? `= ${e.inj.SameAs}` : null].filter(Boolean).join('; ')))));
     return h('details', { class: 'apgroup' }, summary, partners, h('div', { class: 'f99-output' }, table));
@@ -201,6 +236,22 @@ import F99Styles from '../../components/F99Styles.astro';
     download([cols.join('\t'), ...rows.map((r: any) => cols.map((c) => String(r[c]).replace(/[\t\n]/g, ' ')).join('\t'))].join('\n') + '\n', `cocomac_connections_${last.x}.tsv`, 'text/tab-separated-values');
   });
   form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
+  // the yellow box: the relations behind a match, for any element with data-tip (hover, or tap on touch screens)
+  const tipBox = document.body.appendChild(h('div', { id: 'tipbox', hidden: true }));
+  const placeTip = (ev: MouseEvent) => {
+    const w = tipBox.offsetWidth, hgt = tipBox.offsetHeight;
+    tipBox.style.left = `${Math.max(4, Math.min(ev.clientX + 12, innerWidth - w - 8))}px`;
+    tipBox.style.top = `${ev.clientY + 16 + hgt > innerHeight ? ev.clientY - hgt - 10 : ev.clientY + 16}px`;
+  };
+  const showTip = (el: Element | null, ev: MouseEvent) => {
+    const t = el && el.getAttribute('data-tip');
+    if (!t) { tipBox.hidden = true; return; }
+    tipBox.textContent = t; tipBox.hidden = false; placeTip(ev);
+  };
+  result.addEventListener('mouseover', (ev) => showTip((ev.target as Element).closest('[data-tip]'), ev));
+  result.addEventListener('mousemove', (ev) => { if (!tipBox.hidden) placeTip(ev); });
+  result.addEventListener('mouseleave', () => { tipBox.hidden = true; });
+  result.addEventListener('click', (ev) => showTip((ev.target as Element).closest('[data-tip]'), ev));
   setStatus('Loading brain sites…');
   init().catch((e) => setStatus(`Could not load the data from ${DATA}: ${e}`, true));
 </script>
@@ -216,4 +267,8 @@ table.evidence td { text-align: left; }
 table.evidence tr.absent td { color: #999; }
 ul.cols { columns: 3 18em; font-size: 90%; }
 .hint { color: #666; font-size: 90%; }
+.tip { border-bottom: 1px dotted #888; cursor: help; }
+#tipbox { position: fixed; z-index: 100; max-width: 48em; background: #ffffcc; border: 1px solid #c8c080; border-radius: 3px;
+  padding: 0.4em 0.6em; font-size: 85%; color: #222; white-space: pre-line; box-shadow: 0 2px 6px rgba(0,0,0,0.2); pointer-events: none; }
+#tipbox[hidden] { display: none; }
 </style>

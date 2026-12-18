@@ -1,25 +1,30 @@
 ---
-// The CoCoMac paper editor (moved from rbakker/cocomac-data). The editor itself is plain
-// CSS, HTML and JavaScript in src/editor/, included unprocessed under the site's navigation bar.
+// The CoCoMac paper editor (moved from rbakker/cocomac-data), in the site's page layout. The editor itself is plain
+// CSS, HTML and JavaScript in src/editor/, included unprocessed; its CSS applies inside #ped only.
+// "Full screen" lets the editor cover the browser window.
 import css from '../../editor/editor.css?raw';
 import body from '../../editor/editor-body.html?raw';
 import js from '../../editor/editor.js?raw';
-import SiteNavBar from '../../components/SiteNavBar.astro';
-import { url } from '../../data/pages';
+import FancyLayout from '../../layouts/FancyLayout.astro';
 ---
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>CoCoMac paper editor</title>
-  <meta name="description" content="View the CoCoMac data one publication at a time, or edit it in your clone of cocomac-data." />
-  <link rel="icon" type="image/png" href={url('layout/logo.png')} />
-  <Fragment set:html={`<style>${css}</style>`} />
-</head>
-<body>
-  <SiteNavBar href="editor/" />
+<FancyLayout href="editor/">
+  <Fragment slot="head" set:html={`<style>${css}</style>`} />
   <Fragment set:html={body} />
   <Fragment set:html={`<script>${js}</script>`} />
-</body>
-</html>
+  <script is:inline>
+    (() => {
+      const box = document.getElementById('ped'), btn = document.getElementById('btnfull');
+      const set = (on) => {
+        box.classList.toggle('full', on); document.body.classList.toggle('ped-full', on);
+        btn.textContent = on ? '✕ Exit full screen' : '⛶ Full screen';
+        try { localStorage.setItem('cocomac-editor-full', on ? '1' : '0'); } catch (e) {}
+      };
+      btn.addEventListener('click', () => set(!box.classList.contains('full')));
+      // Esc leaves full screen, unless it closes a dialog or a list first
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && box.classList.contains('full') && !document.querySelector('#ped dialog[open]') && !e.defaultPrevented) set(false);
+      });
+      try { if (localStorage.getItem('cocomac-editor-full') === '1') set(true); } catch (e) {}
+    })();
+  </script>
+</FancyLayout>

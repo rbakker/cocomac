@@ -1,4 +1,217 @@
 ---
-import DisabledServicePage from '../../components/DisabledServicePage.astro';
+// Client-side rebuild of services/axonal_projections.php (QRT): all connectivity of one brain site.
+// Data: build/connectivity/ and build/cocomac-db/brainsites.json of the published cocomac-data
+// (tools/export_connectivity.py there). The rules: src/lib/qrt.js (chains between brain sites, on the fly)
+// and src/lib/connectivity.js (what counts as evidence).
+import FancyLayout from '../../layouts/FancyLayout.astro';
+import F99Styles from '../../components/F99Styles.astro';
 ---
-<DisabledServicePage href="services/axonal_projections/" />
+<FancyLayout href="services/axonal_projections/">
+  <F99Styles />
+  <form class="applet" id="apform">
+    <table><tbody>
+      <tr><td><label for="site">Brain site</label></td>
+          <td><input id="site" name="site" list="sitelist" size="40" placeholder="loading brain sites…" autocomplete="off" />
+              <datalist id="sitelist"></datalist> <span class="hint" id="sitehint"></span></td></tr>
+      <tr><td><label for="cortical">Group cortical partners by</label></td><td><select id="cortical" name="cortical"></select></td></tr>
+      <tr><td><label for="subcortical">Group subcortical partners by</label></td><td><select id="subcortical" name="subcortical"></select></td></tr>
+      <tr><td><label for="steps">Matching the brain site</label></td><td>
+        chains of at most <select id="steps" name="steps"><option>1</option><option>2</option><option>3</option><option selected>4</option></select> relations;
+        <label><input type="checkbox" name="prune" value="1" checked /> drop chains that contradict closer ones</label>;
+        <label><input type="checkbox" name="sort" value="1" /> use SORT relations</label></td></tr>
+      <tr><td>Include</td><td>
+        <label><input type="checkbox" name="large" value="1" /> large injections (spread into neighbouring sites)</label><br />
+        <label><input type="checkbox" name="contra" value="1" /> labels in the contralateral hemisphere</label><br />
+        <label><input type="checkbox" name="absent" value="1" checked /> absent connections (looked for, not found)</label>
+      </td></tr>
+    </tbody></table>
+    <button type="submit" disabled>Show connections</button>
+  </form>
+
+  <div class="f99-status" id="status"></div>
+  <div class="f99-actions" id="actions" hidden>
+    <button type="button" id="dltsv">Download evidence (TSV)</button>
+    <button type="button" id="dljson">Download evidence (JSON)</button>
+  </div>
+  <div id="result"></div>
+
+  <details class="note" id="rules">
+    <summary>How sites are matched</summary>
+    <p>Papers report injections and labels in their own brain maps. A reported site counts for the chosen site when the
+    relations stated between brain maps connect the two in at most 4 steps (an option): it is the chosen site, lies inside it,
+    or contains it. Overlaps are never used, relations found by SORT only when chosen, and the curators' corrections always.
+    Chains that contradict closer evidence are dropped (an option): a site is identical to at most one site of any map (the one reached in the fewest steps), never
+    to an unrelated site of a map it is more closely related to otherwise, and within its own map only the map's own
+    hierarchy counts.</p>
+    <ul>
+      <li><b>Injection site</b>: counts when it is, or lies inside, the chosen site. An injection that fills a larger site
+          also fills the chosen site's neighbours; it counts only with <i>large injections</i>.</li>
+      <li><b>Labelled site</b>: counts when it is the chosen site; when it lies inside it (a found label only);
+          or when it contains it and the label fills it completely, or no label was found there.</li>
+      <li>An injection reported again in a later paper (SameAs) is counted once.</li>
+    </ul>
+    <p>Partners are grouped by their region in the chosen atlases (subcortical nuclei in the subcortical atlas first, other sites
+    in the cortical one), through chains of at most 4 relations: the region they are identical to, else the most specific
+    region they lie inside. Equally good regions are shown together (A / B); partners without a region are listed as unmapped.
+    The chains are computed in your browser from the relations published by
+    <a href="https://github.com/rbakker/cocomac-data">cocomac-data</a> (see src/lib/qrt.js of this site).</p>
+  </details>
+</FancyLayout>
+
+<script>
+  import { evidenceFor, groupEvidence, usage, evidenceRows, createGrouping } from '../../lib/connectivity.js';
+  import { createQrt, chainText as chainTextOf } from '../../lib/qrt.js';
+  import { download } from '../../lib/f99-client.js';
+
+  const DATA = (() => { const d = new URLSearchParams(location.search).get('data');
+    return d ? (d.endsWith('/') ? d : d + '/') : 'https://rbakker.github.io/cocomac-data/'; })();
+  const Q = DATA + 'build/connectivity/';
+  const cache = new Map();
+  const getJson = (url) => { if (!cache.has(url)) cache.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); })); return cache.get(url); };
+
+  const form = document.getElementById('apform') as HTMLFormElement;
+  const status = document.getElementById('status')!, result = document.getElementById('result')!, actions = document.getElementById('actions')!;
+  const setStatus = (m: string, err = false) => { status.textContent = m; status.classList.toggle('error', err); };
+  const h = (tag: string, attrs: Record<string, any> = {}, ...kids: any[]) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }
+    for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+    return e;
+  };
+
+  let sites: any[] = [], siteInfo = new Map<string, any>(), atlases: any, conn: any, relations: any[], last: any = null, rels: any[] = [];
+  const qrts = new Map<string, any>();
+  const qrtFor = (o: any) => { const k = JSON.stringify(o); if (!qrts.has(k)) qrts.set(k, createQrt(relations, new Map(sites.map((s) => [s.BrainSite, s.map])), o)); return qrts.get(k); };
+  const CODE = { I: 'is', S: 'lies inside', L: 'contains' } as Record<string, string>;
+  const DENS = { '0': 'absent', '1': 'sparse', '2': 'moderate', '3': 'dense', X: 'present' } as Record<string, string>;
+  const regionName = (r: string | null) => (r ? r.split(' / ').map((x) => x.slice(x.indexOf('-') + 1)).join(' / ') : 'unmapped');
+  const atlasShort = (k: string) => k;
+
+  const chainText = (chain: number[]) => chainTextOf(rels, chain);
+
+  async function init() {
+    [sites, atlases] = await Promise.all([getJson(DATA + 'build/cocomac-db/brainsites.json'), getJson(Q + 'atlases.json')]);
+    siteInfo = new Map(sites.map((s) => [s.BrainSite, s]));
+    document.getElementById('sitelist')!.replaceChildren(...sites.map((s) => h('option', { value: s.BrainSite }, s.FullName || '')));
+    const fill = (sel: HTMLSelectElement, group: string, def: string) => {
+      sel.replaceChildren(h('option', { value: '' }, '(none: partners by their own names)'),
+        ...Object.entries(atlases[group]).map(([k, v]: any) => h('option', { value: `${group}:${k}` }, `${k}: ${v.label}`)));
+      sel.value = `${group}:${def}`;
+    };
+    fill(form.elements.namedItem('cortical') as HTMLSelectElement, 'cortical', 'CHARM5');
+    fill(form.elements.namedItem('subcortical') as HTMLSelectElement, 'subcortical', 'SARM5');
+    const siteInput = form.elements.namedItem('site') as HTMLInputElement;
+    siteInput.placeholder = `one of ${sites.length} brain sites, e.g. BP89-25`;
+    siteInput.addEventListener('input', () => { const s = siteInfo.get(siteInput.value.trim()); document.getElementById('sitehint')!.textContent = s ? `${s.FullName || ''} · ${s.map}` : ''; });
+    // settings from the address (also the old ?axonOriginList=<one site>)
+    const q = new URLSearchParams(location.search);
+    const site = q.get('site') || ((q.get('axonOriginList') || '').includes('-') && !(q.get('axonOriginList') || '').includes(',') ? q.get('axonOriginList') : null);
+    if (site) siteInput.value = site;
+    for (const k of ['cortical', 'subcortical']) if (q.has(k)) (form.elements.namedItem(k) as HTMLSelectElement).value = q.get(k)!;
+    if (q.has('steps')) (form.elements.namedItem('steps') as HTMLSelectElement).value = q.get('steps')!;
+    for (const k of ['large', 'contra', 'absent', 'prune', 'sort']) if (q.has(k)) (form.elements.namedItem(k) as HTMLInputElement).checked = q.get(k) === '1';
+    if (q.get('includeLargeInjections') === '1') (form.elements.namedItem('large') as HTMLInputElement).checked = true;
+    form.querySelector('button')!.disabled = false;
+    setStatus('');
+    if (site) run();
+  }
+
+  async function run() {
+    const fd = new FormData(form), x = String(fd.get('site') || '').trim();
+    const opts = { large: fd.has('large'), contra: fd.has('contra'), absent: fd.has('absent') };
+    const keys = [fd.get('cortical'), fd.get('subcortical')].filter(Boolean).map(String);
+    const rules = { maxSteps: Number(fd.get('steps') || 4), prune: fd.has('prune'), sort: fd.has('sort') };
+    const info = siteInfo.get(x);
+    if (!info) { setStatus(`"${x}" is not a brain site. Choose one from the list, e.g. BP89-25.`, true); return; }
+    setStatus('Loading…'); result.replaceChildren(); actions.hidden = true;
+    try {
+      [conn, relations] = await Promise.all([getJson(Q + 'connectivity.json'), getJson(Q + 'relations.json')]);
+      const q = qrtFor(rules), qGroup = qrtFor({ ...rules, maxSteps: 4 });   // grouping is presentation: always up to 4 steps
+      rels = q.rels;
+      const chosen: any = {};
+      for (const k of keys) { const [g, a] = k.split(':'); chosen[g] = { key: a, sites: atlases[g][a].sites }; }
+      const regionOf = createGrouping(qGroup, chosen, siteInfo);
+      const ev = evidenceFor(x, q, conn, opts), groups = groupEvidence(ev, regionOf), use = usage(ev);
+      last = { x, ev, regionOf };
+      render(x, info, ev, groups, use, keys, regionOf, chosen, qGroup);
+      setStatus(`${ev.length} pieces of evidence from ${new Set(ev.map((e) => e.inj.Paper)).size} papers.`);
+      actions.hidden = !ev.length;
+      const qs = new URLSearchParams({ site: x, cortical: String(fd.get('cortical') || ''), subcortical: String(fd.get('subcortical') || ''),
+        large: opts.large ? '1' : '0', contra: opts.contra ? '1' : '0', absent: opts.absent ? '1' : '0',
+        steps: String(rules.maxSteps), prune: rules.prune ? '1' : '0', sort: rules.sort ? '1' : '0' });
+      const d = new URLSearchParams(location.search).get('data'); if (d) qs.set('data', d);
+      history.replaceState(null, '', `${location.pathname}?${qs}`);
+    } catch (e) { setStatus(String(e), true); }
+  }
+
+  function render(x: string, info: any, ev: any[], groups: any, use: any, keys: string[], regionOf: any, chosen: any, qGroup: any) {
+    const own = Object.values(chosen).map((a: any) => { const r = qGroup.regionIn(x, a.sites);
+      return r ? `${r.tie ? r.tie.map(regionName).join(' / ') : regionName(r.region)} (${a.key})` : null; }).filter(Boolean);
+    const head = h('h3', {}, x, info.FullName ? ` · ${info.FullName}` : '', own.length ? h('span', { class: 'hint' }, `  ≙ ${own.join(', ')}`) : null);
+    const dataSites = h('details', {}, h('summary', {}, `${use.dataSites.length} reported site${use.dataSites.length === 1 ? '' : 's'} stand for ${x}`),
+      h('ul', { class: 'cols' }, ...use.dataSites.map((d: any) => h('li', { title: d.chain.length ? chainText(d.chain) : 'the site itself' },
+        d.site, h('span', { class: 'hint' }, d.steps ? ` ${CODE[d.code]} ${x}, ${d.steps} step${d.steps > 1 ? 's' : ''}` : ' (itself)')))));
+    const usageP = h('p', {}, `As injection site: ${use.injections} injection${use.injections === 1 ? '' : 's'} in ${use.injectionPapers} paper${use.injectionPapers === 1 ? '' : 's'}. `,
+      `As labelled site: ${use.labelledSites} label${use.labelledSites === 1 ? '' : 's'} in ${use.labelPapers} paper${use.labelPapers === 1 ? '' : 's'}.`);
+    result.replaceChildren(head, usageP, dataSites,
+      section('Incoming projections', 'in', groups.in, x), section('Outgoing projections', 'out', groups.out, x));
+  }
+
+  function section(title: string, dir: string, groups: any[], x: string) {
+    const present = groups.filter((g) => g.injections > 0).length;
+    return h('div', { class: 'apsection' }, h('h3', {}, `${title}: ${present} region${present === 1 ? '' : 's'}`,
+      groups.length > present ? h('span', { class: 'hint' }, `  (and ${groups.length - present} with absent connections only)`) : null),
+      groups.length ? groups.map((g) => groupView(g, dir, x)) : h('p', { class: 'hint' }, 'No evidence.'));
+  }
+
+  function groupView(g: any, dir: string, x: string) {
+    const dens = g.maxDensity >= 1 ? DENS[String(g.maxDensity)] : g.maxDensity > 0 ? 'present' : null;
+    const summary = h('summary', { class: g.injections ? '' : 'absentonly' }, h('b', {}, regionName(g.region)),
+      g.atlas ? h('span', { class: 'hint' }, ` ${atlasShort(g.atlas)}${g.tie ? ', equally good' : ''}`) : null, '  ',
+      g.injections ? `${g.injections} injection${g.injections > 1 ? 's' : ''}, ${g.papers} paper${g.papers > 1 ? 's' : ''}${dens ? ', strongest ' + dens : ''}` : 'absent only',
+      g.absentInjections && g.injections ? h('span', { class: 'hint' }, `; absent in ${g.absentInjections}`) : null);
+    const partners = h('p', { class: 'partners' }, ...[...g.partners.keys()].sort().map((p: string) => {
+      const n = g.evidence.filter((e: any) => e.partner === p).length, s = siteInfo.get(p);
+      return h('span', { class: 'chip', title: s ? s.FullName || '' : '' }, p, n > 1 ? h('small', {}, ` ×${n}`) : null);
+    }));
+    const rows = [...g.evidence].sort((a: any, b: any) => a.absent - b.absent || (b.inj.Year || 0) - (a.inj.Year || 0));
+    const table = h('table', { class: 'result evidence' },
+      h('tr', {}, ...['paper', 'injection', 'tracer', 'tracing', 'labelled site', 'label', 'extent', `${x} matched as`, 'notes'].map((t) => h('th', {}, t))),
+      ...rows.map((e: any) => h('tr', { class: e.absent ? 'absent' : '' },
+        h('td', {}, `${e.inj.Paper}${e.inj.Year ? ' (' + e.inj.Year + ')' : ''}`),
+        h('td', { title: `injection site ${e.inj.BrainSite}` }, e.iid),
+        h('td', {}, e.inj.Tracer || ''),
+        h('td', {}, e.label[1] === 'T' ? 'anterograde' : 'retrograde'),
+        h('td', {}, e.label[3]),
+        h('td', {}, DENS[String(e.label[4])] || (e.absent ? 'absent' : String(e.label[4] ?? ''))),
+        h('td', {}, e.label[5] || ''),
+        h('td', { title: e.xChain.length ? chainText(e.xChain) : '' }, `${e.xRole === 'injection' ? 'injection' : 'label'}: ${e.xSite}`,
+          e.xSteps ? h('span', { class: 'hint' }, ` ${CODE[e.xCode]}, ${e.xSteps} step${e.xSteps > 1 ? 's' : ''}`) : null),
+        h('td', {}, [e.large ? 'large injection' : null, e.label[2] === 'C' ? 'contralateral' : null, e.inj.SameAs ? `= ${e.inj.SameAs}` : null].filter(Boolean).join('; ')))));
+    return h('details', { class: 'apgroup' }, summary, partners, h('div', { class: 'f99-output' }, table));
+  }
+
+  const rowsForDownload = () => evidenceRows(last.x, last.ev, last.regionOf);
+  document.getElementById('dljson')!.addEventListener('click', () => last && download(JSON.stringify(rowsForDownload(), null, 1), `cocomac_connections_${last.x}.json`, 'application/json'));
+  document.getElementById('dltsv')!.addEventListener('click', () => {
+    if (!last) return; const rows = rowsForDownload(); if (!rows.length) return;
+    const cols = Object.keys(rows[0]);
+    download([cols.join('\t'), ...rows.map((r: any) => cols.map((c) => String(r[c]).replace(/[\t\n]/g, ' ')).join('\t'))].join('\n') + '\n', `cocomac_connections_${last.x}.tsv`, 'text/tab-separated-values');
+  });
+  form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
+  setStatus('Loading brain sites…');
+  init().catch((e) => setStatus(`Could not load the data from ${DATA}: ${e}`, true));
+</script>
+
+<style is:global>
+.apsection h3 { margin: 1.4em 0 0.4em; }
+details.apgroup { border-top: 1px solid #e4e4ec; padding: 0.25em 0; }
+details.apgroup > summary { cursor: pointer; }
+details.apgroup > summary.absentonly { color: #888; }
+.partners { margin: 0.4em 0 0.4em 1.2em; }
+.chip { display: inline-block; border: 1px solid #ccd; border-radius: 10px; padding: 0 0.5em; margin: 2px; font-size: 85%; background: #f7f7fb; }
+table.evidence td { text-align: left; }
+table.evidence tr.absent td { color: #999; }
+ul.cols { columns: 3 18em; font-size: 90%; }
+.hint { color: #666; font-size: 90%; }
+</style>

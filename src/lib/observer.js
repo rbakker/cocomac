@@ -77,7 +77,17 @@ export function buildMarkers({ x, xName, own, groups, regionsData, regionName, s
   };
   // the selected site in its region of the chosen atlas; else, when it is itself a region of an atlas in the
   // package (FV91-V4 has no CHARM-5 region, but is an FV91 area), there
-  let ownWhere = own && !own.tie ? place(own.region, own.atlas) : null, ownAtlas = own && own.atlas;
+  // (a tie, e.g. area_7a / area_7b: the first of the tied regions that can be placed); without a position for the
+  // selected site none of the links can be drawn
+  // own: one candidate or a list of them (its region in the chosen atlas first, then in the package's other atlases)
+  let ownWhere = null, ownAtlas = null;
+  const cands = [].concat(own || []).filter(Boolean);
+  const self = Object.entries(regionsData.atlases).find(([, v]) => v.regions[x]);   // the site is itself an area of the package
+  if (self) cands.splice(cands.length && cands[0] === [].concat(own || [])[0] ? 1 : 0, 0, { region: x, atlas: self[0] });
+  for (const o of cands) {
+    for (const r of o.tie || [o.region]) if ((ownWhere = place(r, o.atlas))) break;
+    if (ownWhere) { ownAtlas = o.atlas; break; }
+  }
   if (!ownWhere) {
     const a = Object.entries(regionsData.atlases).find(([, v]) => v.regions[x]);
     if (a) { ownWhere = place(x, a[0]); ownAtlas = a[0]; }

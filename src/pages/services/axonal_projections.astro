@@ -160,7 +160,7 @@ import F99Styles from '../../components/F99Styles.astro';
       for (const k of keys) { const [g, a] = k.split(':'); chosen[g] = { key: a, sites: atlases[g][a].sites, groupOf: atlases[g][a].group_of }; }
       const regionOf = createGrouping(qGroup, chosen, siteInfo);
       const ev = evidenceFor(x, q, conn, opts), groups = groupEvidence(ev, regionOf), use = usage(ev);
-      last = { x, ev, regionOf, groups };
+      last = { x, ev, regionOf, groups, qGroup };
       render(x, info, ev, groups, use, keys, regionOf, chosen, qGroup, q);
       setStatus(`${ev.length} pieces of evidence from ${new Set(ev.map((e) => e.inj.Paper)).size} papers.`);
       actions.hidden = !ev.length;
@@ -328,9 +328,16 @@ import F99Styles from '../../components/F99Styles.astro';
     if (!last) return;
     try {
       observerRegions = observerRegions || await getJson(SITE + 'observer/regions.json');
-      const info = siteInfo.get(last.x), own = last.regionOf(last.x);
+      const info = siteInfo.get(last.x), r0 = last.regionOf(last.x);
+      // where the selected site goes: its region in the chosen atlas, else in the package's other atlases (finest first)
+      const own: any[] = [r0 && r0.atlas ? r0 : null];
+      for (const [g, k] of [['cortical', 'CHARM-6'], ['subcortical', 'SARM-6'], ['cortical', 'M132'], ['cortical', 'FV91'], ['cortical', 'PHT00'], ['cortical', 'CHARM-5'], ['subcortical', 'SARM-5']]) {
+        const a = atlases[g] && atlases[g][k]; if (!a) continue;
+        const r = atlasRegion(last.qGroup, last.x, { key: k, sites: a.sites, groupOf: a.group_of });
+        if (r) own.push({ ...r, atlas: k });
+      }
       const pageUrl = (site: string) => siteInfo.has(site) ? `https://cocomac.org/services/axonal_projections/?site=${encodeURIComponent(site)}` : null;
-      const m = buildMarkers({ x: last.x, xName: info && info.FullName, own: own && own.atlas ? own : null, groups: last.groups,
+      const m = buildMarkers({ x: last.x, xName: info && info.FullName, own, groups: last.groups,
         regionsData: observerRegions, regionName, summary: summaryText, pageUrl,
         citation: 'Bakker R, Wachtler T, Diesmann M (2012) CoCoMac 2.0 and the future of tract-tracing databases. Front. Neuroinform. 6:30. doi:10.3389/fninf.2012.00030' });
       download(JSON.stringify(m.json, null, 1), `cocomac_${last.x}.markers.json`, 'application/json');

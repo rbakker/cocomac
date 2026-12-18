@@ -5,7 +5,7 @@ import { url } from '../../data/pages';
 ---
 <FancyLayout href="main/faq/">
   <FeatureDisabled>
-    The services described below (Axonal Projections, Connectivity Matrix, Custom SQL Query, Search Wizard) are currently offline. The FAQ is kept for reference.
+    This FAQ describes the services of the previous site and is kept for reference. Axonal Projections has been rebuilt with a new interface; the connectivity matrix will return as Connectome construction.
   </FeatureDisabled>
 
   <h3>Frequently asked questions</h3>
@@ -54,12 +54,10 @@ Use SORT: no
   <p>Once you have used the link "View all results", you first get a long list of axonal projection results. At the top you see a button (Connectivity Matrix) which generates the matrix from the loaded results. NOTE: Make sure that all results are loaded, as indicated in the table header. For example, if it says '100 of 22766 results', you will get a very incomplete connectivity matrix. The resulting connectivity matrix is interactive, you can click on a cell to see which 'pieces of evidence' contributed to it.</p>
 
   <h3 id="use-api">How to use the API?</h3>
-  <p>The CoCoMac API consists of a set of four services:</p>
+  <p>The CoCoMac API consisted of two services:</p>
   <ol>
     <li>The <a href={url('services/axonal_projections/')}>Axonal Projections</a> service</li>
     <li>The <a href={url('services/connectivity_matrix/')}>Connectivity Matrix</a> service</li>
-    <li>The <a href={url('services/custom_sql_query/')}>Custom SQL Query</a> service</li>
-    <li>The <a href={url('services/search_wizard/')}>CoCoMac Search Wizard</a> service</li>
   </ol>
   <p>Each of these services is self-documenting to a large extent.
   After submitting a query through the user-interface in the browser,

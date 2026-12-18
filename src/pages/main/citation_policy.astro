@@ -1,18 +1,10 @@
 ---
 import FancyLayout from '../../layouts/FancyLayout.astro';
+import { url } from '../../data/pages';
 ---
 <FancyLayout href="main/citation_policy/">
-  <h3>Status: Experimental</h3>
   <p>
-    The new CoCoMac database system here at CoCoMac.g-node.org has not been officially released, and all connectivity matrices produced here should be considered experimental. The work in progress is outlined in this publication:
-    <br />Rembrandt Bakker, Thomas Wachtler and Markus Diesmann (2012), CoCoMac 2.0 and the future of tract-tracing databases, Front. Neuroinformatics, doi: <a href="https://doi.org/10.3389/fninf.2012.00030">10.3389/fninf.2012.00030</a>.
-  </p>
-  <p>
-    If you decide to work with pre-release connectivity data nevertheless, you are asked to adhere to the following citation policy.
-  </p>
-  <h3>Citation Policy</h3>
-  <p>
-    It is our policy that when you write a publication that uses a CoCoMac connectivity matrix, you should cite both CoCoMac and all tracing studies that made a significant contribution to the matrix. We consider a tracing study significant if it contributed data to at least 5% of the nonzero elements of the matrix. When you view the connectivity matrix using the interactive search wizard, the contributing studies are listed just below the matrix.
+    It is our policy that when you write a publication that uses a CoCoMac connectivity matrix, you should cite both CoCoMac (Bakker et al. doi: <a href="https://doi.org/10.3389/fninf.2012.00030">10.3389/fninf.2012.00030</a>) and all tracing studies that made a significant contribution to the matrix. We consider a tracing study significant if it contributed data to at least 5% of the nonzero elements of the matrix. The <a href={url('services/axonal_projections/')}>Axonal projections</a> service lists the contributing studies below its results, in BibTeX format.
   </p>
   <h3>Background</h3>
   <p>

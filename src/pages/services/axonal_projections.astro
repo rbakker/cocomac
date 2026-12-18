@@ -82,9 +82,13 @@ import F99Styles from '../../components/F99Styles.astro';
   };
 
   let sites: any[] = [], siteInfo = new Map<string, any>(), atlases: any, conn: any, relations: any[], last: any = null, rels: any[] = [];
+  let biblio: any = null, catalogOf = (p: string): any => null;
+  const SITE = new URL('../../', location.href.split('?')[0]).href;   // the site root (this page is services/axonal_projections/)
   const qrts = new Map<string, any>();
   const qrtFor = (o: any) => { const k = JSON.stringify(o); if (!qrts.has(k)) qrts.set(k, createQrt(relations, new Map(sites.map((s) => [s.BrainSite, s.map])), o)); return qrts.get(k); };
-  const CODE = { I: 'is', S: 'lies inside', L: 'contains' } as Record<string, string>;
+  // = identical, < lies inside (smaller than), > contains (larger than)
+  const SYM = { I: '=', S: '<', L: '>' } as Record<string, string>;
+  const stepsText = (n: number) => (n ? ` (${n} step${n === 1 ? '' : 's'})` : '');
   const DENS = { '0': 'absent', '1': 'sparse', '2': 'moderate', '3': 'dense', X: 'present' } as Record<string, string>;
   const regionName = (r: string | null) => (r ? r.split(' / ').map((x) => (x.startsWith('P5_') ? x.slice(3) : x.slice(x.indexOf('-') + 1))).join(' / ') : 'unmapped');
   const atlasShort = (k: string) => k;
@@ -93,12 +97,12 @@ import F99Styles from '../../components/F99Styles.astro';
   // the relations of a chain, one per line, for the yellow box (data-tip) shown on hover
   const chainTip = (head: string, chain: number[], tail?: string) => [head, ...chainLines(rels, chain), tail].filter(Boolean).join('\n');
   // how x reaches its region in an atlas: the chain, then (if needed) the atlas's own hierarchy
-  const regionTip = (x: string, region: string, pth: any, atlasKey: string) => {
+  const regionTip = (x: string, region: string, pth: any, atlasKey: string, code: string) => {
     if (!pth) return '';
     const member = pth.member || region;                       // the atlas site; differs from the region in a grouped atlas (PHT00-5)
     const lift = [pth.via !== member ? `${pth.via} lies inside ${member}  (${atlasKey} hierarchy)` : '',
                   member !== region ? `${member} is grouped in ${regionName(region)}  (${atlasKey})` : ''].filter(Boolean).join('\n');
-    return chainTip(`${x} ≙ ${regionName(region)} (${atlasKey})`, pth.chain, lift) + (pth.chain.length || lift ? '' : '\n(the site itself)');
+    return chainTip(`${x} ${SYM[code] || '='} ${regionName(region)} (${atlasKey})`, pth.chain, lift) + (pth.chain.length || lift ? '' : '\n(the site itself)');
   };
 
   async function init() {
@@ -107,6 +111,7 @@ import F99Styles from '../../components/F99Styles.astro';
       getJson(DATA + 'build/catalog.json').catch(() => [])]);
     siteInfo = new Map(sites.map((s) => [s.BrainSite, s]));
     const papers = new Map(catalog.map((p: any) => [p.TextID, p]));
+    catalogOf = (p: string) => papers.get(p);
     // "Authors Year" of the paper that defines a site's map
     const cite = (map: string) => { const p = papers.get(map); return p ? `${p.Authors || map}${p.Year ? ' ' + p.Year : ''}` : map; };
     siteLabel = (s: any) => `${s.BrainSite}: ${s.FullName || s.BrainSite.slice(s.map.length + 1)} (${cite(s.map)})`;
@@ -144,7 +149,8 @@ import F99Styles from '../../components/F99Styles.astro';
     if (!info) { setStatus(`"${x}" is not a brain site. Choose one from the list, e.g. BP89-25.`, true); return; }
     setStatus('Loading…'); result.replaceChildren(); actions.hidden = true;
     try {
-      [conn, relations] = await Promise.all([getJson(Q + 'connectivity.json'), getJson(Q + 'relations.json')]);
+      [conn, relations, biblio] = await Promise.all([getJson(Q + 'connectivity.json'), getJson(Q + 'relations.json'),
+        biblio ? biblio : getJson(Q + 'bibliography.json').catch(() => ({}))]);
       const q = qrtFor(rules), qGroup = qrtFor({ ...rules, maxSteps: 4 });   // grouping is presentation: always up to 4 steps
       rels = q.rels;
       const chosen: any = {};
@@ -167,19 +173,20 @@ import F99Styles from '../../components/F99Styles.astro';
     const own = Object.values(chosen).map((a: any) => { const r = atlasRegion(qGroup, x, a);
       if (!r) return null;
       const names = r.tie || [r.region];
-      return h('span', {}, ...names.flatMap((n: string, i: number) => [i ? ' / ' : '', h('span', { class: 'tip', 'data-tip': regionTip(x, n, r.paths && r.paths[n], a.key) }, regionName(n))]), ` (${a.key})`);
+      return h('span', {}, `${SYM[r.code] || '='} `, ...names.flatMap((n: string, i: number) => [i ? ' / ' : '', h('span', { class: 'tip', 'data-tip': regionTip(x, n, r.paths && r.paths[n], a.key, r.code) }, regionName(n))]), ` (${a.key})`);
     }).filter(Boolean);
     const head = h('h3', {}, x, info.FullName ? ` · ${info.FullName}` : '',
-      own.length ? h('span', { class: 'hint' }, '  ≙ ', ...own.flatMap((o: any, i: number) => (i ? [', ', o] : [o]))) : null);
+      own.length ? h('span', { class: 'hint' }, '  ', ...own.flatMap((o: any, i: number) => (i ? [', ', o] : [o]))) : null);
+    const legend = h('p', { class: 'hint' }, '= is identical to, < lies inside, > contains; (n steps): the number of relations in the chain. Hover over a site for the relations.');
     const dataSites = h('details', {}, h('summary', {}, `${use.dataSites.length} reported site${use.dataSites.length === 1 ? '' : 's'} stand for ${x}`),
       h('ul', { class: 'cols' }, ...use.dataSites.map((d: any) => h('li', {},
-        h('span', { class: 'tip', 'data-tip': d.chain.length ? chainTip(`${d.site} ${CODE[d.code]} ${x}:`, d.chain) : 'the site itself' }, d.site),
-        h('span', { class: 'hint' }, d.steps ? ` ${CODE[d.code]} ${x}, ${d.steps} step${d.steps > 1 ? 's' : ''}` : ' (itself)')))));
+        h('span', { class: 'tip', 'data-tip': d.chain.length ? chainTip(`${d.site} ${SYM[d.code]} ${x}:`, d.chain) : 'the site itself' }, d.site),
+        h('span', { class: 'hint' }, d.steps ? ` ${SYM[d.code]} ${x}${stepsText(d.steps)}` : ' (itself)')))));
     const usageP = h('p', {}, `As injection site: ${use.injections} injection${use.injections === 1 ? '' : 's'} in ${use.injectionPapers} paper${use.injectionPapers === 1 ? '' : 's'}. `,
       `As labelled site: ${use.labelledSites} label${use.labelledSites === 1 ? '' : 's'} in ${use.labelPapers} paper${use.labelPapers === 1 ? '' : 's'}.`);
-    result.replaceChildren(head, usageP, dataSites,
+    result.replaceChildren(head, legend, usageP, dataSites,
       section('Incoming projections', 'in', groups.in, x), section('Outgoing projections', 'out', groups.out, x),
-      conflictSection(x, q.conflicts.get(x) || []));
+      referenceSection(x, ev), conflictSection(x, q.conflicts.get(x) || []));
   }
 
   function section(title: string, dir: string, groups: any[], x: string) {
@@ -187,6 +194,48 @@ import F99Styles from '../../components/F99Styles.astro';
     return h('div', { class: 'apsection' }, h('h3', {}, `${title}: ${present} region${present === 1 ? '' : 's'}`,
       groups.length > present ? h('span', { class: 'hint' }, `  (and ${groups.length - present} with absent connections only)`) : null),
       groups.length ? groups.map((g) => groupView(g, dir, x)) : h('p', { class: 'hint' }, 'No evidence.'));
+  }
+
+  // The studies behind the result as BibTeX, the most important first: by the injections with labels found, then all
+  // injections, then the pieces of evidence. CoCoMac itself comes first (see the citation policy).
+  const COCOMAC_BIB = { type: 'article', authors: ['Bakker, R', 'Wachtler, T', 'Diesmann, M'], year: 2012,
+    title: 'CoCoMac 2.0 and the future of tract-tracing databases', journal: 'Front. Neuroinform.', volume: '6', pages: '30', doi: '10.3389/fninf.2012.00030' };
+  function bibtex(key: string, b: any, comment: string) {
+    const f: [string, any][] = [['author', (b.authors || []).join(' and ')], ['title', b.title && `{${b.title}}`], ['journal', b.journal],
+      ['booktitle', b.booktitle], ['editor', b.editors && String(b.editors).split(/\s*,\s*/).join(' and ')], ['year', b.year],
+      ['volume', b.volume], ['number', b.number], ['pages', b.pages && String(b.pages).replace(/-+/, '--')], ['publisher', b.publisher],
+      ['address', b.address], ['isbn', b.isbn], ['pmid', b.pmid], ['doi', b.doi]];
+    const lines = f.filter(([, v]) => v !== undefined && v !== null && v !== '');
+    const node = h('div', { class: 'bibentry' }, h('span', { class: 'hint' }, `% ${comment}\n`), `@${b.type || 'misc'}{${key},\n`,
+      ...lines.flatMap(([k, v], i) => [`  ${k} = {`, k === 'doi' ? h('a', { href: `https://doi.org/${v}` }, String(v)) : String(v), `}${i < lines.length - 1 ? ',' : ''}\n`]), '}\n');
+    return node;
+  }
+  function referenceSection(x: string, ev: any[]) {
+    const per = new Map<string, { found: Set<string>, all: Set<string>, pieces: number }>();
+    for (const e of ev) {
+      const p = e.inj.Paper; if (!per.has(p)) per.set(p, { found: new Set(), all: new Set(), pieces: 0 });
+      const c = per.get(p)!; c.all.add(e.iid); if (!e.absent) c.found.add(e.iid); c.pieces++;
+    }
+    const order = [...per.entries()].sort(([a, x1], [b, y1]) => y1.found.size - x1.found.size || y1.all.size - x1.all.size || y1.pieces - x1.pieces || a.localeCompare(b));
+    const n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    const entries = [bibtex('Bakker2012CoCoMac', COCOMAC_BIB, 'CoCoMac (see the citation policy)'),
+      ...order.map(([p, c]) => {
+        const b = biblio[p] || (() => { const s = catalogOf(p); return { type: 'misc', authors: s && s.Authors ? [s.Authors] : [], title: s && s.Title, year: s && s.Year }; })();
+        const absentOnly = c.all.size - c.found.size;
+        return bibtex(p, b, `${n(c.found.size, 'injection')} with labels found${absentOnly ? `, ${absentOnly} with absent labels only` : ''}; ${n(c.pieces, 'piece')} of evidence`);
+      })];
+    const pre = h('pre', { class: 'bib' }, ...entries);
+    const copy = h('button', { type: 'button' }, 'Copy BibTeX'), dl = h('button', { type: 'button' }, 'Download .bib');
+    copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(pre.textContent || ''); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Copy failed'; } });
+    dl.addEventListener('click', () => {
+      const a = h('a', { href: URL.createObjectURL(new Blob([pre.textContent || ''], { type: 'application/x-bibtex' })), download: `cocomac_${x}_references.bib` });
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+    return h('div', { class: 'apsection' },
+      h('h3', {}, `References: ${per.size} stud${per.size === 1 ? 'y' : 'ies'}`),
+      h('p', { class: 'hint' }, 'The studies behind this result, the most important first (by the number of injections with labels found), after CoCoMac itself. Please cite them as the ',
+        h('a', { href: SITE + 'main/citation_policy/' }, 'citation policy'), ' asks.'),
+      h('p', {}, copy, ' ', dl), pre);
   }
 
   // The places where the relations disagree about the chosen site, with the chains, for the curators
@@ -234,17 +283,17 @@ import F99Styles from '../../components/F99Styles.astro';
     const info = siteInfo.get(site), name = info && info.FullName ? `${site}: ${info.FullName}` : site;
     if (isX) {
       if (!e.xSteps) return h('span', { class: 'tip', 'data-tip': `${name}\n(the chosen site itself)` }, site);
-      return h('span', { class: 'tip', 'data-tip': chainTip(`${name}\n${site} ${CODE[e.xCode]} ${x}:`, e.xChain) },
-        site, h('span', { class: 'hint' }, ` → ${x}`), h('span', { class: 'hint' }, ` (${CODE[e.xCode]}, ${e.xSteps} step${e.xSteps > 1 ? 's' : ''})`));
+      return h('span', { class: 'tip', 'data-tip': chainTip(`${name}\n${site} ${SYM[e.xCode]} ${x}:`, e.xChain) },
+        site, h('span', { class: 'hint' }, ` ${SYM[e.xCode]} ${x}${stepsText(e.xSteps)}`));
     }
     const r = last.regionOf(site);
     if (r && !r.atlas) return h('span', { class: 'tip', 'data-tip': name }, site);          // no atlas chosen
-    if (!r) return h('span', {}, h('span', { class: 'tip', 'data-tip': `${name}\nnot mapped to the chosen atlases` }, site), h('span', { class: 'hint' }, ' → unmapped'));
+    if (!r) return h('span', {}, h('span', { class: 'tip', 'data-tip': `${name}\nnot mapped to the chosen atlases` }, site), h('span', { class: 'hint' }, ' (unmapped)'));
     const names = r.tie || [r.region];
-    return h('span', {}, site, h('span', { class: 'hint' }, ' → '),
+    return h('span', {}, site, h('span', { class: 'hint' }, ` ${SYM[r.code] || '='} `),
       ...names.flatMap((n: string, i: number) => [i ? ' / ' : '',
-        h('span', { class: 'tip', 'data-tip': name + '\n' + regionTip(site, n, r.paths && r.paths[n], r.atlas) }, regionName(n))]),
-      h('span', { class: 'hint' }, ` (${r.atlas})`));
+        h('span', { class: 'tip', 'data-tip': name + '\n' + regionTip(site, n, r.paths && r.paths[n], r.atlas, r.code) }, regionName(n))]),
+      h('span', { class: 'hint' }, stepsText(r.steps)));
   }
 
   function groupView(g: any, dir: string, x: string) {
@@ -307,6 +356,8 @@ table.evidence tr.absent td { color: #999; }
 ul.cols { columns: 3 18em; font-size: 90%; }
 .hint { color: #666; font-size: 90%; }
 .tip { border-bottom: 1px dotted #888; cursor: help; }
+pre.bib { background: #f8f8f4; border: 1px solid #e4e4d8; padding: 0.6em 0.8em; font-size: 85%; max-height: 30em; overflow: auto; white-space: pre-wrap; }
+.bibentry { margin-bottom: 0.6em; }
 details.conflict { border-top: 1px solid #f0e0c0; padding: 0.25em 0; }
 details.conflict > summary { cursor: pointer; }
 .cchain { margin: 0.4em 0 0.4em 1.4em; font-size: 90%; }

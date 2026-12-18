@@ -12,6 +12,7 @@ const S = {
   catalog: new Map(),  // TextID -> {Title, Year, Authors}: build/catalog.json, or collected from the papers
   side: "list",        // sidebar: "list" (the papers) or "outline" (the open paper)
   filter: "",          // filter of the paper list
+  origTextID: null,    // the TextID the open paper had when it was opened (null for a new paper)
   docReadOnly: false,  // opened with Open file: saving downloads, whatever the source
   commit: null,        // {sha, date} of cocomac-data the files were read from (build/commit.json of the published data)
 };
@@ -53,6 +54,7 @@ async function dirHandleFS(dir) {
     async write(path, text) { const [d, n] = await sub(path, true); const w = await (await d.getFileHandle(n, { create: true })).createWritable();
                               await w.write(text); await w.close(); },
     async readBlob(path) { const [d, n] = await sub(path, false); return (await d.getFileHandle(n)).getFile(); },
+    async remove(path) { const [d, n] = await sub(path, false); await d.removeEntry(n); },
   };
 }
 function fileListFS(files) {
@@ -153,7 +155,7 @@ async function openPaper(textId) {
   catch (e) { alert(`Cannot open ${textId}: ${e.message}`); }
 }
 function setDoc(doc, file) {
-  S.doc = doc; S.file = file; S.dirty = false; S.sel = []; S.gridState.clear(); S.docReadOnly = false;
+  S.doc = doc; S.file = file; S.origTextID = doc.TextID || null; S.dirty = false; S.sel = []; S.gridState.clear(); S.docReadOnly = false;
   S.side = "outline"; render();
 }
 function newPaper() {
@@ -249,6 +251,9 @@ function validate() {
     if (ownMap && !s.BrainSite.startsWith(ownMap + "-")) errs.push({ path: p, msg: `site names start with the map's code: ${ownMap}-…` });
     const g = S.sites.get(s.BrainSite); if (g && g.map !== ownMap) errs.push({ path: p, msg: `${s.BrainSite} is already defined by map ${g.map}` });
   });
+  // a TextID names one paper: changing it to that of another paper would overwrite or duplicate it
+  if (S.doc.TextID && S.doc.TextID !== S.origTextID && S.papers.includes(S.doc.TextID))
+    errs.push({ path: ["TextID"], msg: `TextID ${S.doc.TextID} is already used by another paper` });
   if (S.doc.TextID && !/^[^\/\\:*?"<>|]+$/.test(S.doc.TextID)) errs.push({ path: ["TextID"], msg: "TextID is used as a file name: no / \\ : * ? \" < > |" });
   S.errors = errs; return errs;
 }
@@ -655,7 +660,16 @@ async function save() {
   const text = serialize();
   const files = [[name, text], ...Object.values(S.vocab).filter(v => v.dirty).map(v => [v.file, JSON.stringify({ table: v.table, rows: v.rows }, null, 1) + "\n"])];
   const used = usedFigures(S.doc), imgs = [...S.images].filter(([n]) => used.has(n)).map(([n, b]) => ["figures/" + n, b]);
+  // a changed TextID renames the paper: the file under the old name goes, or the repository holds the paper twice
+  const renamedFrom = writes && S.file && S.file !== name && S.papers.includes(S.origTextID) ? S.file : null;
+  if (renamedFrom && !confirm(`The TextID changed from ${S.origTextID} to ${S.doc.TextID}: the paper is saved as ${name} and ${renamedFrom} is removed. Continue?`)) return;
   if (writes) { for (const [p, t] of files) await S.fs.write(p, t); for (const [p, b] of imgs) await S.fs.write(p, b); }
+  if (renamedFrom) {
+    await S.fs.remove(renamedFrom);
+    S.papers = S.papers.filter(p => p !== S.origTextID); S.catalog.delete(S.origTextID);
+    $("#paperlist").replaceChildren(...S.papers.map(p => h("option", { value: p })));
+    files.push([renamedFrom + " (removed)"]);
+  }
   else {
     for (const [p, t] of files) { const a = h("a", { href: URL.createObjectURL(new Blob([t], { type: "application/json" })), download: p.split("/").pop() }); a.click(); }
     for (const [p, b] of imgs) { const a = h("a", { href: URL.createObjectURL(b), download: p.split("/").slice(1).join("__") }); a.click(); }
@@ -666,7 +680,7 @@ async function save() {
   Object.values(S.vocab).forEach(v => v.dirty = false);
   if (writes && !S.papers.includes(S.doc.TextID)) { S.papers.push(S.doc.TextID); S.papers.sort((a, b) => a.localeCompare(b));
     $("#paperlist").append(h("option", { value: S.doc.TextID })); catalogAdd(S.doc.TextID, S.doc); }
-  S.file = name; S.dirty = false; updateTitle();
+  S.file = name; S.origTextID = S.doc.TextID; S.dirty = false; updateTitle();
   status(`${writes ? "Saved" : "Downloaded"} ${files.map(f => f[0]).join(", ")}`);
 }
 function status(t) { $("#status").textContent = t; }

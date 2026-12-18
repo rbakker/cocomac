@@ -3,7 +3,7 @@
 // breadcrumb navigation bar and the site map.
 
 export type PageInfo = {
-  path: string;          // e.g. "CoCoMac|About|Legacy"
+  path: string;          // e.g. "CoCoMac|About|Publications"
   href: string;          // relative to the site base, no leading slash
   title: string;
   description: string;
@@ -16,7 +16,6 @@ export const pages: PageInfo[] = [
   { path: 'CoCoMac|About', href: 'main/about/', title: 'About CoCoMac', description: 'A brief history of CoCoMac and an overview of current developments.', oldUrl: '/main/about.php' },
   { path: 'CoCoMac|About|Citation policy', href: 'main/citation_policy/', title: 'CoCoMac Citation Policy', description: 'If you use CoCoMac connectivity, cite both CoCoMac and the original tracing studies.', oldUrl: '/main/citation_policy.php' },
   { path: 'CoCoMac|About|Publications', href: 'main/cocomac_pubs/', title: 'CoCoMac publications', description: 'Main publications about CoCoMac, and publications citing it.', oldUrl: '/main/cocomac_pubs.php' },
-  { path: 'CoCoMac|About|Legacy', href: 'main/cocomac_legacy/', title: 'Legacy CoCoMac Website', description: 'G-node is rebuilding the legacy cocomac.org website.', oldUrl: '/main/cocomac_legacy.php' },
   { path: 'CoCoMac|FAQ', href: 'main/faq/', title: 'Frequently Asked Questions', description: 'Guidelines to using the API.', oldUrl: '/main/faq.php' },
   { path: 'CoCoMac|Search', href: 'search/', title: 'Search CoCoMac', description: 'The services for finding connections in CoCoMac, building a connectome, and browsing the data as entered.' },
   { path: 'CoCoMac|Search|Coverage', href: 'services/coverage/', title: 'Coverage of an atlas by tracer injections', description: 'Per region of an atlas (CHARM, PHT00, SARM, M132, ...), the anterograde and retrograde injections placed there, and the reported sites that could not be placed.', status: 'experimental' },
@@ -24,7 +23,6 @@ export const pages: PageInfo[] = [
   { path: 'CoCoMac|Search|Connectome construction', href: 'services/connectivity_matrix/', title: 'Connectome construction', description: "Construct a connectome in one of CoCoMac's atlases that have been ported to the NMT v2 template space (successor of the connectivity matrix service).", status: 'disabled', oldUrl: '/services/connectivity_matrix.php' },
   { path: 'CoCoMac|Utilities|F99|F99: Region overlap', href: 'services/f99_region_overlap/', title: 'Generate table with region overlap between F99-registered atlases', description: 'Given a selected pair of atlases that are registered to the F99 cortical surface, this tool counts the vertices that they have in common and returns the overlap as an absolute number or percentage. Note that the surface area represented by a vertex may vary; this is not taken into account.', oldUrl: '/services/f99_region_overlap.php' },
   { path: 'CoCoMac|Utilities|F99|F99: Sulcal depth', href: 'services/f99_sulcal_depth/', title: 'Compute average sulcal depths of F99-registered atlas regions', description: 'Given a selected atlas that is registered to the F99 cortical surface, this tool computes the average, median or maximum sulcal depth (or folding) of each atlas region from the values at its vertices.', oldUrl: '/services/f99_sulcal_depth.php' },
-  { path: 'CoCoMac|Utilities|F99|F99: Surface plotting', href: 'services/f99_surface_plotting/', title: 'Plot CoCoMac statistics on the F99 surface', description: 'Returns vertex data to plot CoCoMac statistics on the F99 surface.', status: 'disabled', oldUrl: '/services/f99_surface_plotting.php' },
   { path: 'CoCoMac|Contribute', href: 'editor/', title: 'Contribute: the CoCoMac paper editor', description: 'View the CoCoMac data one publication at a time, or edit it in your clone of cocomac-data and propose the changes.', status: 'experimental', oldUrl: '/main/data_entry.php' },
   { path: 'CoCoMac|site map', href: 'main/sitemap/', title: 'Site map', description: 'Displays site map as a hierarchical tree', oldUrl: '/main/sitemap.php' },
 ];

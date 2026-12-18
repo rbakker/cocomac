@@ -49,7 +49,8 @@ export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune 
     adj.get(b).push([a, INVERSE[c], -1 - k]);
   });
   const rawCache = new Map(), prunedCache = new Map(), upRawCache = new Map(), upCache = new Map();
-  const conflicts = new Map();       // site -> [[other, codes, steps]]
+  // site -> [{other, kind: 'contradiction'|'pruned', steps, chains: [chain, ...], codes?, reason?, against?}]
+  const conflicts = new Map();
 
   /** Shortest chains from s, one result per other site: [[other, code, steps, chain], ...]; upward: I and S steps only */
   function raw(s, upward = false) {
@@ -75,7 +76,7 @@ export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune 
       const found = [...codes.keys()].sort().join('');
       const code = codes.size === 1 ? found : found === 'IS' ? 'S' : found === 'IL' ? 'L' : null;
       if (code) out.push([other, code, steps, codes.get(code)]);
-      else conf.push([other, found.split(''), steps]);
+      else conf.push({ other, kind: 'contradiction', steps, codes: [...codes.keys()].sort(), chains: [...codes.values()] });
     }
     cache.set(s, out);
     if (conf.length && !upward) conflicts.set(s, conf);
@@ -91,7 +92,7 @@ export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune 
     if (cache.has(s)) return cache.get(s);
     const out = raw(s, upward);
     if (!prune) { cache.set(s, out); return out; }
-    const byMap = new Map(), drop = new Set(), own = mapOf.get(s);
+    const byMap = new Map(), drop = new Set(), why = new Map(), own = mapOf.get(s);
     for (const e of out) { const m = mapOf.get(e[0]); if (!byMap.has(m)) byMap.set(m, []); byMap.get(m).push(e); }
     for (const [m, es] of byMap) {
       if (m === own) {                 // its own map: stated synonyms, and the map's own hierarchy
@@ -101,15 +102,19 @@ export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune 
       const ident = es.filter((e) => e[1] === 'I');
       if (!ident.length) continue;
       const fewest = Math.min(...ident.map((e) => e[2])), keep = ident.filter((e) => e[2] === fewest);
-      for (const e of ident) if (e[2] > fewest || keep.length > 1) drop.add(e[0]);
+      for (const e of ident) {
+        if (e[2] > fewest) { drop.add(e[0]); why.set(e[0], { reason: 'closer', against: keep.map((k) => k[0]), againstCode: 'I', againstChain: keep[0][3] }); }
+        else if (keep.length > 1) { const o = keep.filter((k) => k !== e);
+          drop.add(e[0]); why.set(e[0], { reason: 'tie', against: o.map((k) => k[0]), againstCode: 'I', againstChain: o[0][3] }); }
+      }
       if (keep.length === 1) {
-        const e = keep[0];
-        if (es.some((f) => f[2] < e[2] && f[0] !== e[0] && !related(e[0], f[0]))) drop.add(e[0]);
+        const e = keep[0], f = es.find((f) => f[2] < e[2] && f[0] !== e[0] && !related(e[0], f[0]));
+        if (f) { drop.add(e[0]); why.set(e[0], { reason: 'unrelated', against: [f[0]], againstCode: f[1], againstChain: f[3] }); }
       }
     }
     if (drop.size && !upward) {
       const conf = conflicts.get(s) || [];
-      for (const e of out) if (drop.has(e[0])) conf.push([e[0], ['I', 'pruned'], e[2]]);
+      for (const e of out) if (why.has(e[0])) conf.push({ other: e[0], kind: 'pruned', steps: e[2], chains: [e[3]], ...why.get(e[0]) });
       conflicts.set(s, conf);
     }
     const kept = out.filter((e) => !drop.has(e[0]));

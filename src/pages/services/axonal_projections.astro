@@ -33,6 +33,7 @@ import F99Styles from '../../components/F99Styles.astro';
   <div class="f99-actions" id="actions" hidden>
     <button type="button" id="dltsv">Download evidence (TSV)</button>
     <button type="button" id="dljson">Download evidence (JSON)</button>
+    <button type="button" id="gorefs">Citations</button>
   </div>
   <div id="result"></div>
 
@@ -231,7 +232,7 @@ import F99Styles from '../../components/F99Styles.astro';
       const a = h('a', { href: URL.createObjectURL(new Blob([pre.textContent || ''], { type: 'application/x-bibtex' })), download: `cocomac_${x}_references.bib` });
       document.body.appendChild(a); a.click(); a.remove();
     });
-    return h('div', { class: 'apsection' },
+    return h('div', { class: 'apsection', id: 'references' },
       h('h3', {}, `References: ${per.size} stud${per.size === 1 ? 'y' : 'ies'}`),
       h('p', { class: 'hint' }, 'The studies behind this result, the most important first (by the number of injections with labels found), after CoCoMac itself. Please cite them as the ',
         h('a', { href: SITE + 'main/citation_policy/' }, 'citation policy'), ' asks.'),
@@ -319,6 +320,7 @@ import F99Styles from '../../components/F99Styles.astro';
   }
 
   const rowsForDownload = () => evidenceRows(last.x, last.ev, last.regionOf);
+  document.getElementById('gorefs')!.addEventListener('click', () => document.getElementById('references')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   document.getElementById('dljson')!.addEventListener('click', () => last && download(JSON.stringify(rowsForDownload(), null, 1), `cocomac_connections_${last.x}.json`, 'application/json'));
   document.getElementById('dltsv')!.addEventListener('click', () => {
     if (!last) return; const rows = rowsForDownload(); if (!rows.length) return;

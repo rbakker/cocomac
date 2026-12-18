@@ -13,7 +13,6 @@ const S = {
   side: "list",        // sidebar: "list" (the papers) or "outline" (the open paper)
   filter: "",          // filter of the paper list
   docReadOnly: false,  // opened with Open file: saving downloads, whatever the source
-  toldDownload: false, // the person was told once that saving downloads
   commit: null,        // {sha, date} of cocomac-data the files were read from (build/commit.json of the published data)
 };
 // The published data (rbakker/cocomac-data, .github/workflows/pages.yml); ?data=<url> reads another copy,
@@ -311,7 +310,8 @@ function renderSidebar() {
   filter.addEventListener("input", () => { S.filter = filter.value; renderPaperList(); });
   $("#sidehead").replaceChildren(
     h("button", { class: "primary loadrepo", onclick: loadRepository,
-                  title: "choose your clone of cocomac-data; Save changes then writes into it (Chrome, Edge)" }, "Load local repository"),
+                  title: window.showDirectoryPicker ? "choose your clone of cocomac-data; Save changes then writes into it"
+                                                   : "choose your clone of cocomac-data (this browser reads it only: saved changes are downloaded)" }, "Load local repository"),
     h("h2", {}, title), note ? h("p", { class: "note" }, note) : null, filter);
   renderPaperList();
 }
@@ -652,11 +652,6 @@ async function save() {
   const name = `papers/${S.doc.TextID}.json`;
   const writes = S.fs.canWrite && !S.docReadOnly;
   if (writes && name !== S.file && S.papers.includes(S.doc.TextID) && !confirm(`${name} exists. Overwrite it?`)) return;
-  if (!writes && !S.toldDownload) {
-    if (!confirm(`This copy is read-only, so your changes are downloaded as ${S.doc.TextID}.json.\n\n` +
-                 `Put the file in papers/ of your cocomac-data clone, or use "Load local repository" (Chrome, Edge) to save into the clone directly.`)) return;
-    S.toldDownload = true;
-  }
   const text = serialize();
   const files = [[name, text], ...Object.values(S.vocab).filter(v => v.dirty).map(v => [v.file, JSON.stringify({ table: v.table, rows: v.rows }, null, 1) + "\n"])];
   const used = usedFigures(S.doc), imgs = [...S.images].filter(([n]) => used.has(n)).map(([n, b]) => ["figures/" + n, b]);
@@ -677,23 +672,41 @@ async function save() {
 function status(t) { $("#status").textContent = t; }
 
 /* ---------- wiring ---------- */
-async function loadRepository() {  // edit: the person's clone of cocomac-data (File System Access API: Chrome, Edge)
-  if (S.dirty && !confirm("Discard unsaved changes?")) return;
-  if (!window.showDirectoryPicker) {
-    if (confirm("This browser cannot save into a folder (that needs Chrome or Edge).\n\nOpen your clone read-only instead? Changes you save are then downloaded as files."))
-      $("#dirin").click();
-    return;
-  }
-  try { const d = await showDirectoryPicker({ mode: "readwrite" }); await loadAll(await dirHandleFS(d)); }
-  catch (e) { if (e.name !== "AbortError") alert(e.message); }
+// A question whose answer opens a file chooser: browsers only open one directly from a click,
+// and a confirm() box in between uses that click up. So ask in our own dialog, whose button is the click.
+function ask(title, text, okLabel, action) {
+  const dlg = $("#dlg");
+  dlg.replaceChildren(h("h3", { style: "margin-top:0" }, title), ...text.map(t => h("p", {}, t)),
+    h("div", { class: "choices", style: "display:flex;gap:10px;justify-content:flex-end" },
+      h("button", { onclick: () => dlg.close() }, "Cancel"),
+      h("button", { class: "primary", onclick: () => { dlg.close(); action(); } }, okLabel)));
+  dlg.showModal();
 }
-$("#btnopenfolder").onclick = () => { if (!S.dirty || confirm("Discard unsaved changes?")) { S.dirty = false; $("#dirin").click(); } };
+async function loadRepository() {  // edit: the person's clone of cocomac-data (File System Access API: Chrome, Edge)
+  if (!window.showDirectoryPicker) return $("#btnopenfolder").onclick();   // Firefox, Safari: read the clone; saving downloads
+  const pick = async () => {
+    try { const d = await showDirectoryPicker({ mode: "readwrite" }); S.dirty = false; await loadAll(await dirHandleFS(d)); }
+    catch (e) { if (e.name !== "AbortError") alert(e.message); }
+  };
+  if (!S.dirty) return pick();
+  ask("Discard unsaved changes?", ["Loading a repository closes the open paper; your unsaved changes will be lost."], "Discard and choose folder…", pick);
+}
+$("#btnopenfolder").onclick = () => {
+  if (!S.dirty) return $("#dirin").click();
+  ask("Discard unsaved changes?", ["Opening a folder closes the open paper; your unsaved changes will be lost."],
+      "Discard and choose folder…", () => { S.dirty = false; $("#dirin").click(); });
+};
 $("#dirin").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) loadAll(fileListFS(f)).catch(err => alert(err.message)); };
 $("#paperpick").onchange = e => { const t = e.target.value.trim(); if (S.papers.includes(t)) { openPaper(t); e.target.value = ""; } };
 $("#btnnew").onclick = newPaper;
 $("#btnsave").onclick = () => save().catch(e => alert("Save failed: " + e.message));
-$("#btnopenfile").onclick = () => { if (!S.schema) { alert("Wait until the schema and vocabularies have loaded, or open a folder first."); return; } $("#filein").click(); };
-$("#filein").onchange = async e => { const f = e.target.files[0]; if (!f) return; if (S.dirty && !confirm("Discard unsaved changes?")) return;
+$("#btnopenfile").onclick = () => {
+  if (!S.schema) { alert("Wait until the schema and vocabularies have loaded, or open a folder first."); return; }
+  if (!S.dirty) return $("#filein").click();
+  ask("Discard unsaved changes?", ["Opening a file closes the open paper; your unsaved changes will be lost."],
+      "Discard and choose file…", () => { S.dirty = false; $("#filein").click(); });
+};
+$("#filein").onchange = async e => { const f = e.target.files[0]; if (!f) return;
   try { setDoc(JSON.parse(await f.text()), null); S.docReadOnly = true; S.dirty = true; render(); } catch (err) { alert(err.message); } e.target.value = ""; };
 $("#errcount").onclick = () => $("#errors").classList.toggle("open");
 window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });

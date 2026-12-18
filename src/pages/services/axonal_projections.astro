@@ -200,32 +200,45 @@ import F99Styles from '../../components/F99Styles.astro';
                                      : `${n(g.papers, 'paper')}, ${n(g.injections, 'injection')}: ${parts.join(', ')}`;
   }
 
+  // A site as reported, and what it was mapped to: the chosen site (on the side that matched it) or the partner's
+  // region in the chosen atlas; the relations behind the mapping in the yellow box.
+  function siteCell(site: string, e: any, isX: boolean, x: string) {
+    const info = siteInfo.get(site), name = info && info.FullName ? `${site}: ${info.FullName}` : site;
+    if (isX) {
+      if (!e.xSteps) return h('span', { class: 'tip', 'data-tip': `${name}\n(the chosen site itself)` }, site);
+      return h('span', { class: 'tip', 'data-tip': chainTip(`${name}\n${site} ${CODE[e.xCode]} ${x}:`, e.xChain) },
+        site, h('span', { class: 'hint' }, ` → ${x}`), h('span', { class: 'hint' }, ` (${CODE[e.xCode]}, ${e.xSteps} step${e.xSteps > 1 ? 's' : ''})`));
+    }
+    const r = last.regionOf(site);
+    if (r && !r.atlas) return h('span', { class: 'tip', 'data-tip': name }, site);          // no atlas chosen
+    if (!r) return h('span', {}, h('span', { class: 'tip', 'data-tip': `${name}\nnot mapped to the chosen atlases` }, site), h('span', { class: 'hint' }, ' → unmapped'));
+    const names = r.tie || [r.region];
+    return h('span', {}, site, h('span', { class: 'hint' }, ' → '),
+      ...names.flatMap((n: string, i: number) => [i ? ' / ' : '',
+        h('span', { class: 'tip', 'data-tip': name + '\n' + regionTip(site, n, r.paths && r.paths[n], r.atlas) }, regionName(n))]),
+      h('span', { class: 'hint' }, ` (${r.atlas})`));
+  }
+
   function groupView(g: any, dir: string, x: string) {
     const summary = h('summary', { class: g.injections ? '' : 'absentonly' }, h('b', {}, regionName(g.region)),
       g.atlas ? h('span', { class: 'hint' }, ` ${atlasShort(g.atlas)}${g.tie ? ', equally good' : ''}`) : null, '  ',
       g.injections ? summaryText(g) : 'absent only',
       g.absentInjections && g.injections ? h('span', { class: 'hint' }, `; absent in ${g.absentInjections}`) : null);
-    const partners = h('p', { class: 'partners' }, ...[...g.partners.keys()].sort().map((p: string) => {
-      const n = g.evidence.filter((e: any) => e.partner === p).length, s = siteInfo.get(p);
-      return h('span', { class: 'chip', title: s ? s.FullName || '' : '' }, p, n > 1 ? h('small', {}, ` ×${n}`) : null);
-    }));
     const rows = [...g.evidence].sort((a: any, b: any) => a.absent - b.absent || (b.inj.Year || 0) - (a.inj.Year || 0));
     const table = h('table', { class: 'result evidence' },
-      h('tr', {}, ...['paper', 'injection', 'tracer', 'tracing', 'labelled site', 'label', 'extent', 'layers', `${x} matched as`, 'notes'].map((t) => h('th', {}, t))),
+      h('tr', {}, ...['paper', 'injection', 'tracer', 'direction', 'injection site', 'labelled site', 'strength', 'extent', 'layers', 'notes'].map((t) => h('th', {}, t))),
       ...rows.map((e: any) => h('tr', { class: e.absent ? 'absent' : '' },
         h('td', {}, `${e.inj.Paper}${e.inj.Year ? ' (' + e.inj.Year + ')' : ''}`),
-        h('td', { title: `injection site ${e.inj.BrainSite}` }, e.iid),
+        h('td', {}, e.inj.Case || e.iid),
         h('td', {}, e.inj.Tracer || ''),
         h('td', {}, e.label[1] === 'T' ? 'anterograde' : 'retrograde'),
-        h('td', {}, e.label[3]),
+        h('td', {}, siteCell(e.inj.BrainSite, e, e.xRole === 'injection', x)),
+        h('td', {}, siteCell(e.label[3], e, e.xRole === 'label', x)),
         h('td', {}, DENS[String(e.label[4])] || (e.absent ? 'absent' : String(e.label[4] ?? ''))),
         h('td', {}, e.label[5] || ''),
         h('td', { title: hasLaminae(e.label[6]) ? 'laminar pattern, layers 1 to 6: 0 none, 1 sparse, 2 moderate, 3 dense, X present, ? unknown' : '' }, hasLaminae(e.label[6]) ? h('code', {}, e.label[6]) : ''),
-        h('td', {}, h('span', e.xChain.length ? { class: 'tip', 'data-tip': chainTip(`${e.xSite} ${CODE[e.xCode]} ${x}:`, e.xChain) } : {},
-          `${e.xRole === 'injection' ? 'injection' : 'label'}: ${e.xSite}`),
-          e.xSteps ? h('span', { class: 'hint' }, ` ${CODE[e.xCode]}, ${e.xSteps} step${e.xSteps > 1 ? 's' : ''}`) : null),
         h('td', {}, [e.large ? 'large injection' : null, e.label[2] === 'C' ? 'contralateral' : null, e.inj.SameAs ? `= ${e.inj.SameAs}` : null].filter(Boolean).join('; ')))));
-    return h('details', { class: 'apgroup' }, summary, partners, h('div', { class: 'f99-output' }, table));
+    return h('details', { class: 'apgroup' }, summary, h('div', { class: 'f99-output' }, table));
   }
 
   const rowsForDownload = () => evidenceRows(last.x, last.ev, last.regionOf);
@@ -261,8 +274,6 @@ import F99Styles from '../../components/F99Styles.astro';
 details.apgroup { border-top: 1px solid #e4e4ec; padding: 0.25em 0; }
 details.apgroup > summary { cursor: pointer; }
 details.apgroup > summary.absentonly { color: #888; }
-.partners { margin: 0.4em 0 0.4em 1.2em; }
-.chip { display: inline-block; border: 1px solid #ccd; border-radius: 10px; padding: 0 0.5em; margin: 2px; font-size: 85%; background: #f7f7fb; }
 table.evidence td { text-align: left; }
 table.evidence tr.absent td { color: #999; }
 ul.cols { columns: 3 18em; font-size: 90%; }

@@ -34,6 +34,7 @@ import F99Styles from '../../components/F99Styles.astro';
     <button type="button" id="dltsv">Download evidence (TSV)</button>
     <button type="button" id="dljson">Download evidence (JSON)</button>
     <button type="button" id="gorefs">Citations</button>
+    <button type="button" id="dlmarkers" title="a marker file for tractogram.observer: the regions connected with this site, placed in the atlases of the CoCoMac package in NMT v2 sym">Markers for tractogram.observer</button>
   </div>
   <div id="result"></div>
 
@@ -64,6 +65,7 @@ import F99Styles from '../../components/F99Styles.astro';
 <script>
   import { evidenceFor, groupEvidence, usage, evidenceRows, createGrouping, atlasRegion, hasLaminae } from '../../lib/connectivity.js';
   import { createQrt, chainLines } from '../../lib/qrt.js';
+  import { buildMarkers } from '../../lib/observer.js';
   import { download } from '../../lib/f99-client.js';
 
   const DATA = (() => { const d = new URLSearchParams(location.search).get('data');
@@ -158,7 +160,7 @@ import F99Styles from '../../components/F99Styles.astro';
       for (const k of keys) { const [g, a] = k.split(':'); chosen[g] = { key: a, sites: atlases[g][a].sites, groupOf: atlases[g][a].group_of }; }
       const regionOf = createGrouping(qGroup, chosen, siteInfo);
       const ev = evidenceFor(x, q, conn, opts), groups = groupEvidence(ev, regionOf), use = usage(ev);
-      last = { x, ev, regionOf };
+      last = { x, ev, regionOf, groups };
       render(x, info, ev, groups, use, keys, regionOf, chosen, qGroup, q);
       setStatus(`${ev.length} pieces of evidence from ${new Set(ev.map((e) => e.inj.Paper)).size} papers.`);
       actions.hidden = !ev.length;
@@ -320,6 +322,22 @@ import F99Styles from '../../components/F99Styles.astro';
   }
 
   const rowsForDownload = () => evidenceRows(last.x, last.ev, last.regionOf);
+  // the marker file for tractogram.observer (src/lib/observer.js; regions: public/observer/regions.json)
+  let observerRegions: any = null;
+  document.getElementById('dlmarkers')!.addEventListener('click', async () => {
+    if (!last) return;
+    try {
+      observerRegions = observerRegions || await getJson(SITE + 'observer/regions.json');
+      const info = siteInfo.get(last.x), own = last.regionOf(last.x);
+      const pageUrl = (site: string) => siteInfo.has(site) ? `https://cocomac.org/services/axonal_projections/?site=${encodeURIComponent(site)}` : null;
+      const m = buildMarkers({ x: last.x, xName: info && info.FullName, own: own && own.atlas ? own : null, groups: last.groups,
+        regionsData: observerRegions, regionName, summary: summaryText, pageUrl,
+        citation: 'Bakker R, Wachtler T, Diesmann M (2012) CoCoMac 2.0 and the future of tract-tracing databases. Front. Neuroinform. 6:30. doi:10.3389/fninf.2012.00030' });
+      download(JSON.stringify(m.json, null, 1), `cocomac_${last.x}.markers.json`, 'application/json');
+      setStatus(`Marker file: ${m.placed} of ${m.total} regions placed in the package` +
+        (m.unplaced.length ? `; left out or not placed: ${m.unplaced.slice(0, 8).join(', ')}${m.unplaced.length > 8 ? ', …' : ''}.` : '.'));
+    } catch (e) { setStatus(`Marker file: ${e}`, true); }
+  });
   document.getElementById('gorefs')!.addEventListener('click', () => document.getElementById('references')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   document.getElementById('dljson')!.addEventListener('click', () => last && download(JSON.stringify(rowsForDownload(), null, 1), `cocomac_connections_${last.x}.json`, 'application/json'));
   document.getElementById('dltsv')!.addEventListener('click', () => {

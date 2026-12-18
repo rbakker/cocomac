@@ -12,6 +12,8 @@ const S = {
   catalog: new Map(),  // TextID -> {Title, Year, Authors}: build/catalog.json, or collected from the papers
   side: "list",        // sidebar: "list" (the papers) or "outline" (the open paper)
   filter: "",          // filter of the paper list
+  injections: new Map(),  // "<paper>-<Case>" -> {Paper, Case, Year, BrainSite, Tracer, SameAs}: build/injections.json, or collected
+  autoCase: new WeakSet(),  // new injections whose Case is still the default name (follows their site and tracer)
   origTextID: null,    // the TextID the open paper had when it was opened (null for a new paper)
   docReadOnly: false,  // opened with Open file: saving downloads, whatever the source
   commit: null,        // {sha, date} of cocomac-data the files were read from (build/commit.json of the published data)
@@ -20,7 +22,7 @@ const S = {
 // e.g. ?data=http://localhost:8000/ for a clone served with `python -m http.server`.
 const PUBLISHED = "https://rbakker.github.io/cocomac-data/";
 // Schema keywords and values this editor understands; anything else in the schema gets a warning.
-const KNOWN_X = { "x-table": null, "x-multiline": null, "x-vocabulary": ["brainsites", "acronyms", "tracers"],
+const KNOWN_X = { "x-table": null, "x-multiline": null, "x-vocabulary": ["brainsites", "acronyms", "tracers", "injections"],
                   "x-vocabulary-suggest": ["tracers"], "x-format": ["lines", "image"] };
 const OUTLINE = new Set(["BrainMap", "InterMapRelations", "Methods", "Injections", "Results"]);
 const ITEM_NODES = new Set(["Methods", "Injections", "Results"]);   // arrays whose items appear in the outline
@@ -115,13 +117,22 @@ async function loadAll(fs) {
   let idx = null;
   try { idx = JSON.parse(await fs.read("build/cocomac-db/brainsites.json")); } catch (e) { /* not built yet */ }
   try { S.commit = JSON.parse(await fs.read("build/commit.json")); } catch (e) { S.commit = null; }
-  S.catalog = new Map(); S.sites = new Map();
-  try { for (const c of JSON.parse(await fs.read("build/catalog.json"))) S.catalog.set(c.TextID, c); } catch (e) { /* collected below */ }
+  S.catalog = new Map(); S.sites = new Map(); S.injections = new Map();
+  const local = fs.kind === "repo" || fs.kind === "folder";   // build/ in a clone is not tracked by git: it may be stale
+  if (local) idx = null;
+  let injIdx = null;
+  if (!local) {
+    try { for (const c of JSON.parse(await fs.read("build/catalog.json"))) S.catalog.set(c.TextID, c); } catch (e) { /* collected below */ }
+    try { injIdx = JSON.parse(await fs.read("build/injections.json")); } catch (e) { /* collected below */ }
+  }
+  if (injIdx) for (const i of injIdx) S.injections.set(i.id, i);
   if (idx) for (const s of idx) S.sites.set(s.BrainSite, s);
-  else {                                // no build: read every paper's brain map (slower, once)
-    status("indexing brain sites…");
+  if (!idx || !injIdx) {                // read every paper once: brain sites, injections and the paper list
+    status("indexing papers…");
     for (const p of S.papers) {
-      const d = JSON.parse(await fs.read(`papers/${p}.json`)); catalogAdd(p, d); const bm = d.BrainMap; if (!bm) continue;
+      const d = JSON.parse(await fs.read(`papers/${p}.json`)); catalogAdd(p, d); injectionsAdd(d);
+      if (idx) continue;
+      const bm = d.BrainMap; if (!bm) continue;
       for (const s of bm.BrainSites || []) S.sites.set(s.BrainSite, { BrainSite: s.BrainSite, map: bm.BrainMap, SiteClass: s.SiteClass,
         FullName: (S.vocab.acronyms.rows.find(r => r.Key === s.Acronym) || {}).FullName });
     }
@@ -134,6 +145,41 @@ async function loadAll(fs) {
   if (want) await openPaper(want);
   else { S.side = "list"; renderSidebar(); }
   if (S.catalog.size < S.papers.length) fillCatalog(fs);   // titles for the list, in the background
+}
+function injectionsAdd(d) {          // the injections of a paper, named as compile.py names unnamed ones
+  const taken = new Set(allInjections(d).map(([, i]) => i.Case).filter(c => c != null));
+  for (const [m, i] of allInjections(d)) {
+    let c = i.Case; if (c == null) { c = defaultCase(m.TracerSubstance, i.BrainSite, taken); taken.add(c); }
+    S.injections.set(injId(d.TextID, c), { Paper: d.TextID, Case: c, Year: d.Year, BrainSite: i.BrainSite, Tracer: m.TracerSubstance, SameAs: i.SameAs });
+  }
+}
+// an injection's ID, used in SameAs: <paper>-<Case>, the Case trimmed and each run of spaces as one _
+// (as tools/spec.py injection_id: 'Case 3' and 'Case  3' in BP89 -> BP89-Case_3)
+const injId = (paper, c) => `${paper}-${String(c).trim().replace(/\s+/g, "_")}`;
+const allInjections = d => (d.Methods || []).flatMap(m => (m.Injections || []).map(i => [m, i]));
+// tracer-site#n, as tools/spec.py (injection_case_name) names an injection without a Case
+function defaultCase(tracer, site, taken) {
+  const acr = site && site.includes("-") ? site.slice(site.indexOf("-") + 1) : (site || "?");
+  const prefix = `${tracer || "?"}-${acr}#`;
+  let n = 1; while (taken.has(prefix + n)) n++;
+  return prefix + n;
+}
+function newInjection(method) {      // a new injection, named by default until the person names it
+  const inj = {}, taken = new Set(allInjections(S.doc).map(([, i]) => i.Case).filter(Boolean));
+  inj.Case = defaultCase(method && method.TracerSubstance, null, taken);
+  S.autoCase.add(inj); return inj;
+}
+function renameAuto(inj, method) {   // a default name follows the site and tracer until the person changes it
+  if (!S.autoCase.has(inj)) return;
+  const taken = new Set(allInjections(S.doc).filter(([, i]) => i !== inj).map(([, i]) => i.Case).filter(Boolean));
+  inj.Case = defaultCase(method && method.TracerSubstance, inj.BrainSite, taken);
+}
+function dedupeCases() {             // after a copy: a Case must stay unique within the paper
+  const taken = new Set();
+  for (const [m, i] of allInjections(S.doc)) {
+    if (i.Case == null || taken.has(i.Case)) { delete i.SameAs; i.Case = defaultCase(m.TracerSubstance, i.BrainSite, taken); S.autoCase.add(i); }
+    taken.add(i.Case);
+  }
 }
 function catalogAdd(p, d) {
   const au = d.Authors || [], last = a => a.split(",")[0];
@@ -181,10 +227,15 @@ function set(path, value) {
   const last = path[path.length - 1];
   if (value === undefined || value === null || value === "") { if (Array.isArray(v)) v[last] = value; else delete v[last]; }
   else v[last] = value;
+  if (last === "Case") S.autoCase.delete(v);
+  const i = path.lastIndexOf("Injections");
+  if (last === "BrainSite" && i >= 0 && path.length === i + 3) { renameAuto(v, get(path.slice(0, i))); syncPath(pkey([...path.slice(0, -1), "Case"])); }
+  if (last === "TracerSubstance" && path.length === 3 && path[0] === "Methods")
+    (v.Injections || []).forEach((inj, k) => { renameAuto(inj, v); syncPath(pkey([...path.slice(0, -1), "Injections", k, "Case"])); });
   touch(); syncPath(pkey(path));
 }
-function syncPath(dp) {                // other inputs showing the same value (a grid cell and its detail form)
-  document.querySelectorAll(`[data-path="${CSS.escape(dp)}"]`).forEach(el => {
+function syncPath(dp) {                // other inputs showing the same value (a grid cell and its detail form), and labels that follow it
+  document.querySelectorAll(`[data-path="${CSS.escape(dp)}"], [data-follows="${CSS.escape(dp)}"]`).forEach(el => {
     if (el === document.activeElement || !el._refresh) return; el._refresh();
   });
 }
@@ -251,6 +302,19 @@ function validate() {
     if (ownMap && !s.BrainSite.startsWith(ownMap + "-")) errs.push({ path: p, msg: `site names start with the map's code: ${ownMap}-…` });
     const g = S.sites.get(s.BrainSite); if (g && g.map !== ownMap) errs.push({ path: p, msg: `${s.BrainSite} is already defined by map ${g.map}` });
   });
+  // an injection is <paper>-<Case>: unique within the paper; SameAs names the first report, in an earlier paper
+  const cases = new Map();
+  (S.doc.Methods || []).forEach((m, mi) => (m.Injections || []).forEach((inj, ii) => {
+    const p = ["Methods", mi, "Injections", ii];
+    if (inj.Case != null) { const k = injId("", inj.Case);   // 'Case 3' and 'Case  3' have the same ID
+      if (cases.has(k)) errs.push({ path: [...p, "Case"], msg: `Case "${inj.Case}" is used by another injection of this paper` }); cases.set(k, p); }
+    const t = inj.SameAs; if (t == null) return;
+    const target = S.injections.get(t);
+    if (S.doc.TextID && t.startsWith(S.doc.TextID + "-") && (!target || target.Paper === S.doc.TextID)) errs.push({ path: [...p, "SameAs"], msg: "SameAs names an injection of another paper" });
+    else if (!target) errs.push({ path: [...p, "SameAs"], msg: `SameAs "${t}" is not an injection ID (<paper>-<Case>, spaces as one _)` });
+    else if (target.SameAs) errs.push({ path: [...p, "SameAs"], msg: `${t} has a SameAs itself: point to ${target.SameAs}` });
+    else if ((target.Year || 0) > (S.doc.Year || 9999)) errs.push({ path: [...p, "SameAs"], msg: `${t} is in a later paper (${target.Year})` });
+  }));
   // a TextID names one paper: changing it to that of another paper would overwrite or duplicate it
   if (S.doc.TextID && S.doc.TextID !== S.origTextID && S.papers.includes(S.doc.TextID))
     errs.push({ path: ["TextID"], msg: `TextID ${S.doc.TextID} is already used by another paper` });
@@ -284,7 +348,7 @@ function outlineNodes() {
   (d.Methods || []).forEach((m, i) => {
     add(["Methods", i], `Method ${i + 1}: ${m.TracerSubstance || "?"}`, null, 1);
     (m.Injections || []).forEach((inj, j) => {
-      add(["Methods", i, "Injections", j], `Injection ${inj.BrainSite || "?"}${/^[LR]$/i.test(inj.Hemisphere || "") ? " " + inj.Hemisphere.toUpperCase() : ""}`, null, 2);
+      add(["Methods", i, "Injections", j], `Injection ${inj.Case || inj.BrainSite || "?"}${inj.Case && !inj.Case.includes("#") && inj.BrainSite ? ` · ${inj.BrainSite}` : ""}${inj.SameAs ? " ⇢" : ""}`, null, 2);
       (inj.Results || []).forEach((r, k) => add(["Methods", i, "Injections", j, "Results", k],
         `Result ${k + 1}: ${({ S: "somata", T: "terminals" })[(r.Terminal_vs_Soma || "").toUpperCase()] || r.Terminal_vs_Soma || "?"}`,
         (n => `${n} ${plural("site", n)}`)((r.LabelledSites || []).length), 3));
@@ -359,13 +423,13 @@ function renderView() {
 function listView(path, arr) {          // arrays shown in the outline (methods, injections, results)
   const items = arr || [], key = path[path.length - 1], itemDef = resolve(defAt(path).items);
   const label = (x, i) => key === "Methods" ? `Method ${i + 1}: ${x.TracerSubstance || "?"}` :
-                          key === "Injections" ? `${x.BrainSite || "?"} ${x.Hemisphere || ""} ${x.EC ? "extent " + x.EC : ""}` :
+                          key === "Injections" ? `${x.Case || "?"}  ·  ${x.BrainSite || "?"}${x.Hemisphere ? " " + x.Hemisphere : ""}${x.SameAs ? "  ⇢ " + x.SameAs : ""}` :
                           `Result ${i + 1}: ${x.Terminal_vs_Soma || "?"}, ${(x.LabelledSites || []).length} labelled sites`;
   return h("div", { class: "list" },
     ...items.map((x, i) => h("div", { class: "row" },
       h("a", { onclick: () => { S.sel = [...path, i]; renderView(); renderOutline(); } }, label(x, i)),
       rowActions(path, i, () => { renderView(); renderOutline(); }))),
-    h("button", { onclick: () => { const a = get(path) || []; if (!get(path)) set(path, a); a.push(blank(itemDef)); touch(); S.sel = [...path, a.length - 1]; render(); } },
+    h("button", { onclick: () => { const a = get(path) || []; if (!get(path)) set(path, a); a.push(newItem(path, itemDef)); touch(); S.sel = [...path, a.length - 1]; render(); } },
       `Add ${itemDef.title.toLowerCase()}`));
 }
 function rowActions(path, i, after) {
@@ -374,13 +438,16 @@ function rowActions(path, i, after) {
   return h("span", { class: "acts" },
     h("button", { class: "small", title: "move up", onclick: () => mv(-1) }, "↑"),
     h("button", { class: "small", title: "move down", onclick: () => mv(1) }, "↓"),
-    h("button", { class: "small", title: "duplicate (without IDs)", onclick: () => { const a = arr(); a.splice(i + 1, 0, stripIds(structuredClone(a[i]))); touch(); after(); } }, "⧉"),
+    h("button", { class: "small", title: "duplicate (without IDs)", onclick: () => { const a = arr(); a.splice(i + 1, 0, stripIds(structuredClone(a[i]))); dedupeCases(); touch(); after(); } }, "⧉"),
     h("button", { class: "small", title: "delete", onclick: () => { if (!confirm("Delete this entry?")) return; arr().splice(i, 1); if (!arr().length) set(path, undefined); touch(); after(); } }, "✕"));
 }
 function blank(def) {                  // a new object, with the schema's defaults filled in
   def = resolve(def); const o = {};
   for (const [k, ps] of Object.entries(def.properties || {})) if (ps.default !== undefined) o[k] = ps.default;
   return o;
+}
+function newItem(path, itemDef) {   // a new list item; an injection gets its default Case
+  return path[path.length - 1] === "Injections" ? Object.assign(newInjection(get(path.slice(0, -1))), blank(itemDef)) : blank(itemDef);
 }
 function stripIds(o) { if (Array.isArray(o)) o.forEach(stripIds); else if (o && typeof o === "object") { delete o.ID; Object.values(o).forEach(stripIds); } return o; }
 
@@ -410,8 +477,13 @@ function form(obj, def, path, top) {
         sub === undefined ? h("button", { onclick: () => { set(p, blank(s)); renderView(); } }, `Add ${s.title.toLowerCase()}`) : form(sub, s, p, false)));
     }
   }
-  const idv = obj.ID;
-  return h("div", {}, idv != null ? h("div", { class: "hint" }, `ID ${idv}`) : (path.length ? h("div", { class: "hint" }, "new (gets an ID when compiled)") : null),
+  let injHint = null;                   // an injection shows its full name, <paper>-<Case>, and follows changes to it
+  if (path[path.length - 2] === "Injections") {
+    injHint = h("div", { class: "hint", dataset: { follows: pkey([...path, "Case"]) } });
+    injHint._refresh = () => { const c = get([...path, "Case"]); injHint.textContent = c ? `injection ${injId(S.doc.TextID || "?", c)}` : "injection without a Case"; };
+    injHint._refresh();
+  }
+  return h("div", {}, injHint,
     h("div", { class: "form" }, scal), sections);
 }
 
@@ -441,7 +513,7 @@ function grid(path, arr) {
     if (st.open.has(i)) body.push(h("tr", { class: "detail" }, h("td", { colspan: cols.length + 2 }, form(x, itemDef, p, false))));
   }
   const bar = h("div", { class: "gridbar" },
-    h("button", { onclick: () => { const a = get(path) || []; if (!get(path)) set(path, a); a.push(blank(itemDef)); touch(); st.filter = ""; st.page = Math.floor((a.length - 1) / PAGE); st.open.add(a.length - 1); rerender(); } }, `Add ${itemDef.title.toLowerCase()}`),
+    h("button", { onclick: () => { const a = get(path) || []; if (!get(path)) set(path, a); a.push(newItem(path, itemDef)); touch(); st.filter = ""; st.page = Math.floor((a.length - 1) / PAGE); st.open.add(a.length - 1); rerender(); } }, `Add ${itemDef.title.toLowerCase()}`),
     items.length > 10 ? h("input", { type: "text", placeholder: "filter…", value: st.filter, oninput: e => { st.filter = e.target.value; st.page = 0; const pos = e.target.selectionStart; rerender(); const f = $(`[data-filter="${k}"]`); if (f) { f.focus(); f.setSelectionRange(pos, pos); } }, dataset: { filter: k } }) : null,
     h("span", { class: "hint" }, `${idx.length}${idx.length !== items.length ? ` of ${items.length}` : ""} ${plural(itemDef.title.toLowerCase(), items.length)}`),
     pages > 1 ? h("span", {}, h("button", { class: "small", disabled: st.page === 0, onclick: () => { st.page--; rerender(); } }, "‹"),
@@ -507,7 +579,13 @@ async function toPng(file) {
 async function figureName(path, png) {
   // path: [..., "Injections", i, "Coordinates", k, "figure_file"]
   const coord = get(path.slice(0, -1)) || {}, inj = get(path.slice(0, -3)) || {};
-  const source = coord.figure_source || S.doc.TextID || "new", label = inj.Case && inj.Case.Label;
+  const source = coord.figure_source || S.doc.TextID || "new";
+  let label = inj.Case || null;                // as tools/place_injection.py: the Case in the figure's own paper
+  if (source !== S.doc.TextID) {
+    const t = inj.SameAs && S.injections.get(inj.SameAs);       // this injection is that one, or that one is this
+    const o = t && t.Paper === source ? t : [...S.injections.values()].find(i => i.Paper === source && inj.Case && i.SameAs === injId(S.doc.TextID, inj.Case));
+    label = o ? o.Case : null;
+  }
   if (!label) {
     const d = new Uint8Array(await crypto.subtle.digest("SHA-256", await png.arrayBuffer()));
     return `${source}/${[...d].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 12)}.png`;
@@ -564,6 +642,11 @@ function vocabOptions(voc) {
     for (const [n, s] of S.sites) if (!own.has(n)) all.push(s);
     return all.map(s => ({ value: s.BrainSite, label: s.BrainSite, info: [s.FullName, s.map].filter(Boolean).join(" · "), own: !!s.own, map: s.map }));
   }
+  if (voc === "injections") {        // first reports in other papers (an injection with a SameAs is no first report)
+    const own = [S.doc.TextID, S.origTextID];
+    return [...S.injections].filter(([, i]) => !own.includes(i.Paper) && !i.SameAs).map(([id, i]) => ({ value: id,
+      label: id, info: [i.Case !== id.slice(i.Paper.length + 1) ? `“${i.Case}”` : null, i.BrainSite, i.Tracer, i.Year].filter(Boolean).join(" · ") }));
+  }
   const V = S.vocab[voc];
   if (voc === "tracers") return V.rows.map(r => ({ value: r.Abbreviation, label: r.Abbreviation, info: [r.FullName, r.Direction].filter(Boolean).join(" · ") }));
   return V.rows.map(r => voc === "authors" ? { value: r.Key, label: r.Key, info: [r.LastName, r.Initials_FirstName].filter(Boolean).join(", ") }
@@ -591,7 +674,8 @@ function combo(path, voc, compact) {
     pop = h("div", { class: "pop" }, ...opts.map((o, i) => h("div", { class: "opt" + (i === act ? " act" : ""), onmousedown: e => { e.preventDefault(); choose(o.value); } },
       o.label, o.label !== o.value ? h("small", {}, `  ${o.value}`) : null, o.info ? h("small", {}, `  ${o.info}`) : null)));
     if (voc === "authors" || voc === "acronyms") pop.append(h("div", { class: "opt new", onmousedown: e => { e.preventDefault(); close(); newVocab(voc, inp.value, choose); } }, `＋ new ${voc.slice(0, -1)}…`));
-    else if (!opts.length) pop.append(h("div", { class: "opt", style: "cursor:default" }, h("small", {}, "no such site. A new site is added in this paper's brain map.")));
+    else if (!opts.length) pop.append(h("div", { class: "opt", style: "cursor:default" }, h("small", {}, voc === "injections"
+      ? "no such injection: <paper>-<Case> of an injection in an earlier paper" : "no such site. A new site is added in this paper's brain map.")));
     wrapEl.append(pop);
   }
   inp.addEventListener("focus", open);
@@ -620,11 +704,10 @@ function newVocab(voc, typed, done) {
         const r = Object.fromEntries(ins.map(([n, i]) => [n, i.value.trim() || null]));
         let row;
         if (voc === "authors") { if (!r.LastName) return; const key = `${r.LastName.toUpperCase()}, ${r.Initials_FirstName || ""}`.trim();
-          row = { ID: null, Key: key, Summary: `${r.LastName}, ${r.Initials_FirstName || ""}`.trim(), LastName: r.LastName, Initials_FirstName: r.Initials_FirstName }; }
+          row = { Key: key, Summary: `${r.LastName}, ${r.Initials_FirstName || ""}`.trim(), LastName: r.LastName, Initials_FirstName: r.Initials_FirstName }; }
         else { if (!r.Acronym) return; const key = `${r.Acronym} - ${(r.FullName || "").toUpperCase()}`.trim();
-          row = { ID: null, Key: key, Summary: null, Acronym: r.Acronym, FullName: r.FullName, LegacyID: null, BrainInfoID: null }; }
+          row = { Key: key, Summary: null, Acronym: r.Acronym, FullName: r.FullName, LegacyID: null, BrainInfoID: null }; }
         if (V.keys.has(row.Key)) { alert(`${row.Key} exists already`); return; }
-        row.ID = Math.max(0, ...V.rows.map(x => x.ID || 0)) + 1;
         V.rows.push(row); V.keys.add(row.Key); V.dirty = true; S.dirty = true; updateTitle(); dlg.close(); done(row.Key);
       } }, "Add")));
   dlg.showModal();

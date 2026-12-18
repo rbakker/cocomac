@@ -27,3 +27,15 @@ Pushing to `main` runs `.github/workflows/deploy.yml`. One-time setup: in the re
 | `public/` | Static assets (logo, images, PDFs, schema JSON) |
 
 To rebuild a service, replace its `<DisabledServicePage>` in `src/pages/services/` with a real page and remove `status: 'disabled'` from its entry in `pages.ts`.
+
+## Paper editor
+
+`public/editor/index.html` is the CoCoMac paper editor (moved here from rbakker/cocomac-data), served as-is at
+https://cocomac.org/editor/. It is driven by the schema in cocomac-data.
+
+- **View**: reads the data that cocomac-data publishes on GitHub Pages (https://rbakker.github.io/cocomac-data/),
+  `?paper=BP89` opens a paper, `?data=<url>` reads another copy (e.g. `http://localhost:8000/` for a clone served
+  with `python -m http.server`). Save downloads the file.
+- **Edit**: Open folder (Chrome, Edge) on a clone of cocomac-data; Save writes into it.
+
+If the schema uses a keyword or value the editor does not know (`KNOWN_X` in the editor), a warning bar appears.

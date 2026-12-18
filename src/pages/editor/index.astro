@@ -1,0 +1,25 @@
+---
+// The CoCoMac paper editor (moved from rbakker/cocomac-data). The editor itself is plain
+// CSS, HTML and JavaScript in src/editor/, included unprocessed under the site's navigation bar.
+import css from '../../editor/editor.css?raw';
+import body from '../../editor/editor-body.html?raw';
+import js from '../../editor/editor.js?raw';
+import SiteNavBar from '../../components/SiteNavBar.astro';
+import { url } from '../../data/pages';
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CoCoMac paper editor</title>
+  <meta name="description" content="View the CoCoMac data one publication at a time, or edit it in your clone of cocomac-data." />
+  <link rel="icon" type="image/png" href={url('layout/logo.png')} />
+  <Fragment set:html={`<style>${css}</style>`} />
+</head>
+<body>
+  <SiteNavBar href="editor/" />
+  <Fragment set:html={body} />
+  <Fragment set:html={`<script>${js}</script>`} />
+</body>
+</html>

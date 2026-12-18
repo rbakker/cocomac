@@ -1,0 +1,33 @@
+<header>
+  <input id="paperpick" type="text" list="paperlist" placeholder="open a paper (TextID)…" style="width:220px" disabled>
+  <datalist id="paperlist"></datalist>
+  <button id="btnnew" disabled>New paper</button>
+  <button id="btnopenfile" title="read one paper file (read-only: saved changes are downloaded)">Open file…</button>
+  <input id="filein" type="file" accept=".json,application/json" hidden>
+  <button id="btnopenfolder" title="read a folder with a copy of cocomac-data, in any browser (read-only: saved changes are downloaded)">Open folder…</button>
+  <input id="dirin" type="file" webkitdirectory hidden>
+  <span class="spacer"></span>
+  <span id="status"></span>
+  <span id="errcount"></span>
+  <button id="btnsave" class="save" disabled>Save changes</button>
+</header>
+<div id="schemawarn" hidden></div>
+<main>
+  <nav id="sidebar">
+    <div id="sidehead"></div>
+    <div id="outline"></div>
+  </nav>
+  <section id="view">
+    <div id="start">
+      <h2>CoCoMac paper editor</h2>
+      <p>Choose a paper from the list on the left, or type its TextID in the box at the top.</p>
+      <p><b>To change papers</b>, clone (or fork) <a href="https://github.com/rbakker/cocomac-data">cocomac-data</a>,
+         click <b>Load local repository</b> and choose the clone (Chrome or Edge). <b>Save changes</b> then
+         writes into the clone; commit there and open a pull request. In other browsers, and with
+         <b>Open file</b> or <b>Open folder</b>, saved changes are downloaded as files instead.</p>
+      <p id="servedhint"></p>
+    </div>
+  </section>
+</main>
+<div id="errors"></div>
+<dialog id="dlg"></dialog>

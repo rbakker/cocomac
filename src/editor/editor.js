@@ -1,156 +1,3 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CoCoMac paper editor</title>
-<style>
-.imgfield { border: 1px dashed #aab; border-radius: 6px; padding: 6px; min-height: 2em; }
-.imgfield:focus { outline: 2px solid #68f; }
-.imgfield img { display: block; max-width: 320px; max-height: 320px; margin-bottom: 4px; }
-:root {
-  --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #dedcd6;
-  --accent: #2f6db5; --accent-soft: #e6eef8; --bad: #b3261e; --bad-soft: #fbe9e7; --ok: #2e7d32;
-  --sel: #fff6d6; --input: #ffffff; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #17181a; --panel: #1f2123; --ink: #e8e6e1; --muted: #9a988f; --line: #34373a;
-  --accent: #7fb0ee; --accent-soft: #233243; --bad: #f2a29b; --bad-soft: #3a2422; --ok: #8fd18f;
-  --sel: #3a3420; --input: #17181a;
-} }
-:root[data-theme="dark"] {
-  --bg: #17181a; --panel: #1f2123; --ink: #e8e6e1; --muted: #9a988f; --line: #34373a;
-  --accent: #7fb0ee; --accent-soft: #233243; --bad: #f2a29b; --bad-soft: #3a2422; --ok: #8fd18f;
-  --sel: #3a3420; --input: #17181a;
-}
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-       display: grid; grid-template-rows: auto 1fr; }
-button, input, select, textarea { font: inherit; color: inherit; }
-button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
-button:hover { border-color: var(--accent); }
-button.primary { background: var(--accent); color: var(--panel); border-color: var(--accent); }
-button.small { padding: 1px 6px; font-size: 12px; }
-button:disabled { opacity: .5; cursor: default; }
-header { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 14px;
-         background: var(--panel); border-bottom: 1px solid var(--line); }
-header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
-header .spacer { flex: 1; }
-#status { color: var(--muted); font-size: 13px; }
-#mode { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-#mode.view { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
-#mode.edit { background: #e5f4e4; color: var(--ok); border-color: var(--ok); }
-#schemawarn { background: var(--bad-soft); color: var(--bad); padding: 6px 14px; font-size: 13px; }
-header h1 a { color: inherit; text-decoration: none; }
-#errcount { font-size: 13px; padding: 2px 8px; border-radius: 10px; cursor: pointer; }
-#errcount.bad { background: var(--bad-soft); color: var(--bad); }
-#errcount.ok { color: var(--ok); }
-main { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; min-height: 0; }
-nav { border-right: 1px solid var(--line); overflow: auto; padding: 8px 0; background: var(--panel); }
-nav .item { padding: 3px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-nav .item:hover { background: var(--accent-soft); }
-nav .item.sel { background: var(--sel); font-weight: 600; }
-nav .item .n { color: var(--muted); font-weight: 400; }
-nav .item .dot { color: var(--bad); }
-#view { overflow: auto; padding: 14px 18px 60px; min-width: 0; }
-#errors { position: fixed; right: 12px; bottom: 12px; width: min(560px, calc(100vw - 24px)); max-height: 45vh; overflow: auto;
-          background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 18px #0003;
-          padding: 8px 12px; display: none; z-index: 5; }
-#errors.open { display: block; }
-#errors div.e { padding: 3px 0; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 13px; }
-#errors div.e code { color: var(--muted); font-family: var(--mono); font-size: 12px; }
-h2 { font-size: 17px; margin: 0 0 4px; }
-h3 { font-size: 14px; margin: 18px 0 6px; }
-.sub { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
-.form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; align-items: start; max-width: 980px; }
-.form > label { padding-top: 5px; color: var(--muted); font-size: 13px; white-space: nowrap; }
-.form > label.req::after { content: " *"; color: var(--bad); }
-input[type=text], input[type=number], input[type=date], select, textarea {
-  background: var(--input); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; width: 100%; min-width: 0; }
-textarea { resize: vertical; min-height: 2.2em; font-size: 13px; }
-input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
-.invalid { border-color: var(--bad) !important; background: var(--bad-soft) !important; }
-.hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
-fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; padding: 8px 12px 12px; max-width: 1000px; }
-legend { color: var(--muted); font-size: 13px; padding: 0 4px; }
-.links { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-.links a { color: var(--accent); cursor: pointer; text-decoration: underline; }
-.grid-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-table.grid { border-collapse: collapse; width: 100%; font-size: 13px; }
-table.grid th { text-align: left; font-weight: 600; color: var(--muted); padding: 5px 6px; border-bottom: 1px solid var(--line);
-                position: sticky; top: 0; background: var(--panel); white-space: nowrap; }
-table.grid td { padding: 2px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
-table.grid td.num { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; padding-top: 6px; }
-table.grid td.long { color: var(--muted); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 6px; cursor: pointer; }
-table.grid td.acts { white-space: nowrap; }
-table.grid tr.detail > td { background: var(--bg); padding: 8px 12px; }
-table.grid tr.flash td { background: var(--sel); }
-table.grid select, table.grid input { padding: 2px 4px; }
-.gridbar { display: flex; gap: 8px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
-.gridbar input { width: 220px; }
-.list .row { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
-             margin-bottom: 4px; background: var(--panel); }
-.list .row a { color: var(--accent); cursor: pointer; flex: 1; }
-.combo { position: relative; }
-.combo .pop { position: absolute; z-index: 10; left: 0; top: 100%; min-width: 100%; width: max-content; max-width: 520px;
-              max-height: 300px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
-              box-shadow: 0 4px 14px #0003; }
-.combo .opt { padding: 4px 8px; cursor: pointer; font-size: 13px; white-space: nowrap; }
-.combo .opt.act, .combo .opt:hover { background: var(--accent-soft); }
-.combo .opt small { color: var(--muted); }
-.combo .opt.new { color: var(--accent); border-top: 1px solid var(--line); }
-#start { max-width: 640px; margin: 40px auto; }
-#start p { color: var(--muted); }
-#start .choices { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0; }
-dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); max-width: 520px; }
-dialog::backdrop { background: #0005; }
-.flash-el { animation: flash 1.2s; }
-@keyframes flash { from { background: var(--sel); } to { background: transparent; } }
-@media (max-width: 760px) { main { grid-template-columns: 1fr; } nav { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
-  .form { grid-template-columns: 1fr; } .form > label { padding-top: 0; } }
-</style>
-</head>
-<body>
-<header>
-  <h1><a href="/" title="cocomac.org">CoCoMac</a> paper editor</h1>
-  <input id="paperpick" type="text" list="paperlist" placeholder="open a paper (TextID)…" style="width:220px" disabled>
-  <datalist id="paperlist"></datalist>
-  <button id="btnnew" disabled>New paper</button>
-  <button id="btnopenfile" title="open a paper file from anywhere">Open file…</button>
-  <input id="filein" type="file" accept=".json,application/json" hidden>
-  <button id="btnfolder2" title="edit: open your clone of cocomac-data (Chrome, Edge)">Open folder…</button>
-  <span class="spacer"></span>
-  <span id="mode"></span>
-  <span id="status"></span>
-  <span id="errcount"></span>
-  <button id="btnsave" class="primary" disabled>Save</button>
-</header>
-<main>
-  <nav id="outline"></nav>
-  <section id="view">
-    <div id="start">
-      <h2>CoCoMac paper editor</h2>
-      <p><b>View</b>: the published data of <a href="https://github.com/rbakker/cocomac-data">cocomac-data</a>
-         (the latest commit on <code>main</code>) loads by itself. Save downloads a file.</p>
-      <p><b>Edit</b>: in Chrome or Edge, <b>Open folder</b> and choose your clone of cocomac-data.
-         Save then writes into the clone; commit there and open a pull request.
-         In other browsers, <b>Load folder</b> reads a clone, and Save downloads the file.</p>
-      <div class="choices">
-        <button id="btnview">View published data</button>
-        <button id="btnfolder" class="primary">Open folder (read and save)</button>
-        <button id="btnload">Load folder (read only)</button>
-        <input id="dirin" type="file" webkitdirectory hidden>
-      </div>
-      <p id="servedhint"></p>
-    </div>
-  </section>
-</main>
-<div id="schemawarn" hidden></div>
-<div id="errors"></div>
-<dialog id="dlg"></dialog>
-
-<script>
 "use strict";
 /* ---------- state ---------- */
 const S = {
@@ -162,6 +9,11 @@ const S = {
   doc: null, file: null, dirty: false, sel: [],   // sel: path of the selected outline node
   errors: [], gridState: new Map(), handle: null,
   images: new Map(),   // figure file name (relative to figures/) -> PNG blob, added since the last save
+  catalog: new Map(),  // TextID -> {Title, Year, Authors}: build/catalog.json, or collected from the papers
+  side: "list",        // sidebar: "list" (the papers) or "outline" (the open paper)
+  filter: "",          // filter of the paper list
+  docReadOnly: false,  // opened with Open file: saving downloads, whatever the source
+  toldDownload: false, // the person was told once that saving downloads
   commit: null,        // {sha, date} of cocomac-data the files were read from (build/commit.json of the published data)
 };
 // The published data (rbakker/cocomac-data, .github/workflows/pages.yml); ?data=<url> reads another copy,
@@ -195,7 +47,7 @@ async function dirHandleFS(dir) {
     return [d, parts[parts.length - 1]];
   }
   return {
-    name: dir.name, canWrite: true,
+    name: dir.name, kind: "repo", canWrite: true,
     async list(path) { const out = []; let d = dir; for (const p of path.split("/").filter(Boolean)) d = await d.getDirectoryHandle(p);
                        for await (const [n, e] of d.entries()) if (e.kind === "file") out.push(n); return out; },
     async read(path) { const [d, n] = await sub(path, false); return (await (await d.getFileHandle(n)).getFile()).text(); },
@@ -208,7 +60,7 @@ function fileListFS(files) {
   const byPath = new Map();
   for (const f of files) byPath.set(f.webkitRelativePath.split("/").slice(1).join("/"), f);
   return {
-    name: files[0] ? files[0].webkitRelativePath.split("/")[0] : "folder", canWrite: false,
+    name: files[0] ? files[0].webkitRelativePath.split("/")[0] : "folder", kind: "folder", canWrite: false,
     async list(path) { const pre = path.replace(/\/?$/, "/"); return [...byPath.keys()].filter(k => k.startsWith(pre) && !k.slice(pre.length).includes("/")).map(k => k.slice(pre.length)); },
     async read(path) { const f = byPath.get(path); if (!f) throw new Error("missing " + path); return f.text(); },
     async readBlob(path) { const f = byPath.get(path); if (!f) throw new Error("missing " + path); return f; },
@@ -217,7 +69,7 @@ function fileListFS(files) {
 }
 function httpFS(base) {     // data read over http: the published site, or a clone served with python -m http.server
   return {
-    name: base === PUBLISHED ? "published data" : base, canWrite: false, remote: true,
+    name: base === PUBLISHED ? "cocomac.org" : base, kind: base === PUBLISHED ? "published" : "http", canWrite: false,
     async list(path) {      // static hosts (GitHub Pages) have no directory listing: <path>/index.json
       const ix = await fetch(base + path + "/index.json");
       if (ix.ok) return (await ix.json()).filter(n => n !== "index.json");
@@ -262,25 +114,38 @@ async function loadAll(fs) {
   let idx = null;
   try { idx = JSON.parse(await fs.read("build/cocomac-db/brainsites.json")); } catch (e) { /* not built yet */ }
   try { S.commit = JSON.parse(await fs.read("build/commit.json")); } catch (e) { S.commit = null; }
+  S.catalog = new Map(); S.sites = new Map();
+  try { for (const c of JSON.parse(await fs.read("build/catalog.json"))) S.catalog.set(c.TextID, c); } catch (e) { /* collected below */ }
   if (idx) for (const s of idx) S.sites.set(s.BrainSite, s);
   else {                                // no build: read every paper's brain map (slower, once)
     status("indexing brain sites…");
     for (const p of S.papers) {
-      const d = JSON.parse(await fs.read(`papers/${p}.json`)); const bm = d.BrainMap; if (!bm) continue;
+      const d = JSON.parse(await fs.read(`papers/${p}.json`)); catalogAdd(p, d); const bm = d.BrainMap; if (!bm) continue;
       for (const s of bm.BrainSites || []) S.sites.set(s.BrainSite, { BrainSite: s.BrainSite, map: bm.BrainMap, SiteClass: s.SiteClass,
         FullName: (S.vocab.acronyms.rows.find(r => r.Key === s.Acronym) || {}).FullName });
     }
   }
   $("#paperlist").replaceChildren(...S.papers.map(p => h("option", { value: p })));
   $("#paperpick").disabled = false; $("#btnnew").disabled = false;
-  status(`${fs.name}: ${S.papers.length} papers, ${S.sites.size} brain sites${S.commit ? `, commit ${S.commit.sha.slice(0, 7)} (${S.commit.date.slice(0, 10)})` : ""}`);
-  const m = $("#mode"); m.className = fs.canWrite ? "edit" : "view";
-  m.textContent = fs.canWrite ? `editing ${fs.name}` : "view only: Save downloads";
+  status(`${S.papers.length} papers, ${S.sites.size} brain sites`);
   const want = (S.doc && S.doc.TextID && S.papers.includes(S.doc.TextID) && !S.dirty) ? S.doc.TextID
              : new URLSearchParams(location.search).get("paper");
-  if (want) openPaper(want);
-  else $("#view").replaceChildren(h("div", { id: "start" }, h("h2", {}, "Choose a paper"),
-       h("p", {}, "Type a TextID in the box at the top, or start a new paper.")));
+  if (want) await openPaper(want);
+  else { S.side = "list"; renderSidebar(); }
+  if (S.catalog.size < S.papers.length) fillCatalog(fs);   // titles for the list, in the background
+}
+function catalogAdd(p, d) {
+  const au = d.Authors || [], last = a => a.split(",")[0];
+  S.catalog.set(p, { TextID: p, Title: d.Title, Year: d.Year,
+    Authors: au.length ? last(au[0]) + (au.length > 2 ? " et al." : au.length === 2 ? " & " + last(au[1]) : "") : null });
+}
+async function fillCatalog(fs) {
+  for (const p of S.papers) {
+    if (S.fs !== fs) return;                // another source was opened meanwhile
+    if (S.catalog.has(p)) continue;
+    try { catalogAdd(p, JSON.parse(await fs.read(`papers/${p}.json`))); } catch (e) { /* skip */ }
+  }
+  if (S.side === "list") renderSidebar();
 }
 async function openPaper(textId) {
   if (S.dirty && !confirm("Discard unsaved changes?")) return;
@@ -289,12 +154,13 @@ async function openPaper(textId) {
   catch (e) { alert(`Cannot open ${textId}: ${e.message}`); }
 }
 function setDoc(doc, file) {
-  S.doc = doc; S.file = file; S.dirty = false; S.sel = []; S.gridState.clear();
-  $("#btnsave").disabled = false; render();
+  S.doc = doc; S.file = file; S.dirty = false; S.sel = []; S.gridState.clear(); S.docReadOnly = false;
+  S.side = "outline"; render();
 }
 function newPaper() {
   if (S.dirty && !confirm("Discard unsaved changes?")) return;
   setDoc({ "$schema": "../schema/paper.schema.json", TextID: "", Title: "" }, null); S.dirty = true; render();
+  history.replaceState(null, "", location.pathname + location.search.replace(/[?&]paper=[^&]*/, "").replace(/^&/, "?"));
 }
 
 /* ---------- schema helpers ---------- */
@@ -322,7 +188,12 @@ function syncPath(dp) {                // other inputs showing the same value (a
   });
 }
 function touch() { S.dirty = true; validateSoon(); updateTitle(); }
-function updateTitle() { document.title = (S.dirty ? "● " : "") + (S.doc ? (S.doc.TextID || "new paper") + " – " : "") + "CoCoMac paper editor"; }
+function updateTitle() {
+  document.title = (S.dirty ? "● " : "") + (S.doc ? (S.doc.TextID || "new paper") + " – " : "") + "CoCoMac paper editor";
+  const b = $("#btnsave"), writes = S.fs && S.fs.canWrite && !S.docReadOnly;
+  b.disabled = !(S.doc && S.dirty);
+  b.title = writes ? `save into ${S.fs.name}` : "this copy is read-only: the changed file is downloaded";
+}
 function ordered(obj, schema) {       // keys in schema order, recursively: the files stay diff-friendly
   schema = resolve(schema);
   if (Array.isArray(obj)) return obj.map(x => ordered(x, schema && schema.items));
@@ -417,8 +288,47 @@ function outlineNodes() {
   });
   return out;
 }
+function sourceHeading() {
+  const f = S.fs;
+  if (!f) return ["Papers", ""];
+  const commit = S.commit ? ` · commit ${S.commit.sha.slice(0, 7)} (${S.commit.date.slice(0, 10)})` : "";
+  return {
+    published: ["Papers on cocomac.org", `Read-only copy${commit}. Changes you save are downloaded as files.`],
+    http: [`Papers at ${f.name}`, `Read-only copy${commit}. Changes you save are downloaded as files.`],
+    repo: [`Papers in your repository “${f.name}”`, "Changes you save are written into this folder."],
+    folder: [`Papers in folder “${f.name}”`, "Read-only. Changes you save are downloaded as files."],
+  }[f.kind];
+}
+function renderSidebar() {
+  const [title, note] = sourceHeading();
+  if (S.side === "outline" && S.doc) {
+    $("#sidehead").replaceChildren(h("div", { class: "back" },
+      h("a", { onclick: () => { S.side = "list"; renderSidebar(); } }, "◂ All papers"),
+      h("span", { class: "src" }, S.docReadOnly ? " (opened file)" : ` · ${title.replace(/^Papers /, "")}`)));
+    return renderOutline();
+  }
+  const filter = h("input", { type: "search", placeholder: "filter: TextID, author, title, year", value: S.filter });
+  filter.addEventListener("input", () => { S.filter = filter.value; renderPaperList(); });
+  $("#sidehead").replaceChildren(
+    h("button", { class: "primary loadrepo", onclick: loadRepository,
+                  title: "choose your clone of cocomac-data; Save changes then writes into it (Chrome, Edge)" }, "Load local repository"),
+    h("h2", {}, title), note ? h("p", { class: "note" }, note) : null, filter);
+  renderPaperList();
+}
+function renderPaperList() {
+  const words = S.filter.toLowerCase().split(/\s+/).filter(Boolean), cur = S.doc && S.doc.TextID;
+  const rows = S.papers.map(p => S.catalog.get(p) || { TextID: p })      // every word must occur in TextID, authors, year or title
+    .filter(c => { const t = [c.TextID, c.Authors, c.Year, c.Title].filter(v => v != null).join(" ").toLowerCase(); return words.every(w => t.includes(w)); });
+  $("#outline").replaceChildren(...rows.map(c => h("div", {
+      class: "item paper" + (c.TextID === cur ? " sel" : ""), title: c.Title || c.TextID,
+      onclick: () => (c.TextID === cur && S.doc) ? (S.side = "outline", renderSidebar()) : openPaper(c.TextID) },
+    h("div", {}, h("b", {}, c.TextID), c.Authors || c.Year ? h("span", { class: "n" }, `  ${[c.Authors, c.Year].filter(Boolean).join(", ")}`) : null),
+    c.Title ? h("div", { class: "t" }, c.Title) : null)),
+    rows.length ? null : h("p", { class: "note" }, S.papers.length ? "No paper matches the filter." : "loading…"));
+}
 function renderOutline() {
   if (!S.doc) return;
+  if (S.side !== "outline") return renderSidebar();
   $("#outline").replaceChildren(...outlineNodes().map(o => h("div", {
       class: "item" + (pkey(o.path) === pkey(S.sel) ? " sel" : ""), style: `padding-left:${10 + o.depth * 14}px`,
       title: o.label, onclick: () => { S.sel = o.path; renderView(); renderOutline(); } },
@@ -426,7 +336,7 @@ function renderOutline() {
 }
 
 /* ---------- views ---------- */
-function render() { updateTitle(); validate(); renderErrors(); renderView(); }
+function render() { updateTitle(); validate(); renderErrors(); renderView(); renderSidebar(); }
 function renderView() {
   const v = $("#view"), path = S.sel, def = defAt(path), val = get(path);
   const title = path.length === 0 ? (S.doc.TextID || "New paper") : (def && def.title) || path[path.length - 1];
@@ -710,7 +620,7 @@ function newVocab(voc, typed, done) {
           row = { ID: null, Key: key, Summary: null, Acronym: r.Acronym, FullName: r.FullName, LegacyID: null, BrainInfoID: null }; }
         if (V.keys.has(row.Key)) { alert(`${row.Key} exists already`); return; }
         row.ID = Math.max(0, ...V.rows.map(x => x.ID || 0)) + 1;
-        V.rows.push(row); V.keys.add(row.Key); V.dirty = true; S.dirty = true; dlg.close(); done(row.Key);
+        V.rows.push(row); V.keys.add(row.Key); V.dirty = true; S.dirty = true; updateTitle(); dlg.close(); done(row.Key);
       } }, "Add")));
   dlg.showModal();
 }
@@ -740,11 +650,17 @@ async function save() {
   if (!S.doc.TextID) { alert("The paper needs a TextID before it can be saved."); return goTo(["TextID"]); }
   if (S.errors.length && !confirm(`${S.errors.length} problems remain. Save anyway? (The compiler will refuse the file until they are fixed.)`)) return;
   const name = `papers/${S.doc.TextID}.json`;
-  if (S.fs.canWrite && name !== S.file && S.papers.includes(S.doc.TextID) && !confirm(`${name} exists. Overwrite it?`)) return;
+  const writes = S.fs.canWrite && !S.docReadOnly;
+  if (writes && name !== S.file && S.papers.includes(S.doc.TextID) && !confirm(`${name} exists. Overwrite it?`)) return;
+  if (!writes && !S.toldDownload) {
+    if (!confirm(`This copy is read-only, so your changes are downloaded as ${S.doc.TextID}.json.\n\n` +
+                 `Put the file in papers/ of your cocomac-data clone, or use "Load local repository" (Chrome, Edge) to save into the clone directly.`)) return;
+    S.toldDownload = true;
+  }
   const text = serialize();
   const files = [[name, text], ...Object.values(S.vocab).filter(v => v.dirty).map(v => [v.file, JSON.stringify({ table: v.table, rows: v.rows }, null, 1) + "\n"])];
   const used = usedFigures(S.doc), imgs = [...S.images].filter(([n]) => used.has(n)).map(([n, b]) => ["figures/" + n, b]);
-  if (S.fs.canWrite) { for (const [p, t] of files) await S.fs.write(p, t); for (const [p, b] of imgs) await S.fs.write(p, b); }
+  if (writes) { for (const [p, t] of files) await S.fs.write(p, t); for (const [p, b] of imgs) await S.fs.write(p, b); }
   else {
     for (const [p, t] of files) { const a = h("a", { href: URL.createObjectURL(new Blob([t], { type: "application/json" })), download: p.split("/").pop() }); a.click(); }
     for (const [p, b] of imgs) { const a = h("a", { href: URL.createObjectURL(b), download: p.split("/").slice(1).join("__") }); a.click(); }
@@ -753,38 +669,39 @@ async function save() {
   files.push(...imgs);
   S.images.clear();
   Object.values(S.vocab).forEach(v => v.dirty = false);
-  if (!S.papers.includes(S.doc.TextID)) { S.papers.push(S.doc.TextID); $("#paperlist").append(h("option", { value: S.doc.TextID })); }
+  if (writes && !S.papers.includes(S.doc.TextID)) { S.papers.push(S.doc.TextID); S.papers.sort((a, b) => a.localeCompare(b));
+    $("#paperlist").append(h("option", { value: S.doc.TextID })); catalogAdd(S.doc.TextID, S.doc); }
   S.file = name; S.dirty = false; updateTitle();
-  status(`saved ${files.map(f => f[0]).join(", ")}${S.fs.canWrite ? "" : " (downloaded)"}`);
+  status(`${writes ? "Saved" : "Downloaded"} ${files.map(f => f[0]).join(", ")}`);
 }
 function status(t) { $("#status").textContent = t; }
 
 /* ---------- wiring ---------- */
-$("#btnview").onclick = () => loadAll(httpFS(PUBLISHED)).catch(e => alert(`Cannot read the published data: ${e.message}`));
-async function openFolder() {      // edit mode: the person's clone of cocomac-data (File System Access API)
+async function loadRepository() {  // edit: the person's clone of cocomac-data (File System Access API: Chrome, Edge)
   if (S.dirty && !confirm("Discard unsaved changes?")) return;
-  if (!window.showDirectoryPicker) { alert("This browser can't open a folder for writing. Use 'Load folder' instead."); return; }
-  try { const d = await showDirectoryPicker({ mode: "readwrite" }); await loadAll(await dirHandleFS(d)); } catch (e) { if (e.name !== "AbortError") alert(e.message); }
+  if (!window.showDirectoryPicker) {
+    if (confirm("This browser cannot save into a folder (that needs Chrome or Edge).\n\nOpen your clone read-only instead? Changes you save are then downloaded as files."))
+      $("#dirin").click();
+    return;
+  }
+  try { const d = await showDirectoryPicker({ mode: "readwrite" }); await loadAll(await dirHandleFS(d)); }
+  catch (e) { if (e.name !== "AbortError") alert(e.message); }
 }
-$("#btnfolder").onclick = openFolder;
-$("#btnfolder2").onclick = openFolder;
-$("#btnload").onclick = () => $("#dirin").click();
-$("#dirin").onchange = e => loadAll(fileListFS([...e.target.files])).catch(err => alert(err.message));
+$("#btnopenfolder").onclick = () => { if (!S.dirty || confirm("Discard unsaved changes?")) { S.dirty = false; $("#dirin").click(); } };
+$("#dirin").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) loadAll(fileListFS(f)).catch(err => alert(err.message)); };
 $("#paperpick").onchange = e => { const t = e.target.value.trim(); if (S.papers.includes(t)) { openPaper(t); e.target.value = ""; } };
 $("#btnnew").onclick = newPaper;
 $("#btnsave").onclick = () => save().catch(e => alert("Save failed: " + e.message));
-$("#btnopenfile").onclick = () => { if (!S.schema) { alert("Open the cocomac-papers folder first: the editor needs its schema and vocabularies."); return; } $("#filein").click(); };
+$("#btnopenfile").onclick = () => { if (!S.schema) { alert("Wait until the schema and vocabularies have loaded, or open a folder first."); return; } $("#filein").click(); };
 $("#filein").onchange = async e => { const f = e.target.files[0]; if (!f) return; if (S.dirty && !confirm("Discard unsaved changes?")) return;
-  try { setDoc(JSON.parse(await f.text()), null); S.dirty = true; updateTitle(); } catch (err) { alert(err.message); } e.target.value = ""; };
+  try { setDoc(JSON.parse(await f.text()), null); S.docReadOnly = true; S.dirty = true; render(); } catch (err) { alert(err.message); } e.target.value = ""; };
 $("#errcount").onclick = () => $("#errors").classList.toggle("open");
 window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
-document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); if (S.doc) save(); } });
+document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); if (S.doc && S.dirty) save(); } });
 // start in view mode: the published data, or the copy named by ?data=
 if (location.protocol.startsWith("http")) {
   const d = new URLSearchParams(location.search).get("data");
   const base = d ? new URL(d.endsWith("/") ? d : d + "/", location.href).href : PUBLISHED;
-  loadAll(httpFS(base)).catch(e => { $("#servedhint").textContent = `Could not read ${base} (${e.message}). Open a folder instead.`; });
+  renderSidebar();
+  loadAll(httpFS(base)).catch(e => { status(""); $("#servedhint").textContent = `Could not read ${base} (${e.message}). Load your local repository or open a folder instead.`; });
 }
-</script>
-</body>
-</html>

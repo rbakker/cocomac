@@ -2,7 +2,7 @@
 // Port of default.html + fancysite.php's layout_class.
 // The old site filled #navigationBar, #pageTitle, #pageDescription and #pageMenu
 // at runtime; here they are rendered at build time.
-import { pages, menu, url, pageByHref, type PageInfo } from '../data/pages';
+import { menu, url, pageByHref, breadcrumbs, type PageInfo } from '../data/pages';
 
 interface Props {
   href: string;            // key into the page registry
@@ -12,13 +12,7 @@ const { href, titleOverride } = Astro.props;
 const info: PageInfo = pageByHref(href);
 const title = titleOverride ?? info.title;
 
-// Breadcrumb: each ancestor path links to the page registered under it, if any.
-const parts = info.path.split('|');
-const crumbs = parts.map((label, i) => {
-  const p = parts.slice(0, i + 1).join('|');
-  const match = pages.find((x) => x.path === p);
-  return { label, href: match && i < parts.length - 1 ? url(match.href) : undefined };
-});
+const crumbs = breadcrumbs(info);
 ---
 <!DOCTYPE html>
 <html lang="en">

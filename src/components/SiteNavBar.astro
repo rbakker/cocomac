@@ -1,0 +1,40 @@
+---
+// Compact version of the FancyLayout top panel (logo, breadcrumb, menu), for full-screen
+// tool pages such as the paper editor.
+import { menu, url, pageByHref, breadcrumbs } from '../data/pages';
+
+interface Props { href: string }
+const { href } = Astro.props;
+const crumbs = breadcrumbs(pageByHref(href));
+---
+<div class="sitebar">
+  <a class="logo" href={url('')}><img src={url('layout/logo.png')} alt="CoCoMac logo" /></a>
+  <div class="crumbs">
+    {crumbs.map((c, i) => (
+      <>
+        {i > 0 && <span class="sep">&#160;&#9658;&#160;</span>}
+        {c.href ? <a href={c.href}>{c.label}</a> : <span>{c.label}</span>}
+      </>
+    ))}
+  </div>
+  <ul class="menu">
+    {menu.map((m) => (
+      <li class={m.href === href ? 'active' : undefined}><a href={url(m.href)}>{m.label}</a></li>
+    ))}
+  </ul>
+</div>
+
+<style>
+.sitebar {
+  display: flex; align-items: center; gap: 1em; flex-wrap: wrap;
+  padding: 4px 14px; background: linear-gradient(#fff, #eef); border-bottom: 1px solid #ccd;
+  font-family: Georgia, 'Times New Roman', serif; font-size: 15px; color: #1d1d1b;
+}
+.logo img { height: 34px; display: block; }
+.crumbs { font-size: 14px; }
+.crumbs a { color: #00c; }
+.menu { list-style: none; margin: 0 0 0 auto; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.menu li { border: 1px solid #ddd; background: #fff; padding: 0.1em 1.4em; }
+.menu li.active { border-color: #99a; }
+.menu a { text-decoration: none; color: #00c; }
+</style>

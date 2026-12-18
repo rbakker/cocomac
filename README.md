@@ -30,7 +30,7 @@ To rebuild a service, replace its `<DisabledServicePage>` in `src/pages/services
 
 ## Paper editor
 
-`public/editor/index.html` is the CoCoMac paper editor (moved here from rbakker/cocomac-data), served as-is at
+`src/editor/` (CSS, body HTML, JavaScript) is the CoCoMac paper editor (moved here from rbakker/cocomac-data), included unprocessed by `src/pages/editor/index.astro` under the site menu, at
 https://cocomac.org/editor/. It is driven by the schema in cocomac-data.
 
 - **View**: reads the data that cocomac-data publishes on GitHub Pages (https://rbakker.github.io/cocomac-data/),

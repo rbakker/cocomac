@@ -77,7 +77,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
 <script>
   import { createQrt, chainLines } from '../../lib/qrt.js';
   import { levelRegions, hierarchyOrder, createPlacer, buildConnectome, cellStrengths } from '../../lib/connectome.js';
-  import { h, dataSource, installTips, referenceSection, conflictSection } from '../../lib/ui.js';
+  import { h, dataSource, installTips, referenceSection, conflictSection, dataVersion, versionTag, versionText, provenance } from '../../lib/ui.js';
   import { download } from '../../lib/f99-client.js';
 
   const { DATA, Q, getJson } = dataSource();
@@ -91,7 +91,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
   const AUTHORS: Record<string, string> = { CHARM: 'Jung et al. 2021', SARM: 'Hartig et al. 2021', PHT00ctx: 'Paxinos et al. 2000 cortex, grouped like CHARM' };
 
   let sites: any[] = [], siteInfo = new Map<string, any>(), atlases: any, hier: any, conn: any, relations: any, biblio: any = {}, catalog = new Map<string, any>();
-  let last: any = null;
+  let last: any = null, version: any = null;      // version: the data commit, recorded in every download
   // CHARM regions without voxels in the CHARM volume (CHARM_level5.csv: the hippocampal formation, which SARM covers):
   // left out of a CHARM selection at every level, so hippocampal sites are placed in SARM. Also their parts, and a
   // region made of them only (HiF).
@@ -263,6 +263,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
         let rel: any;
         [conn, rel, biblio] = await Promise.all([getJson(Q + 'connectivity.json'), getJson(Q + 'relations.json'), getJson(Q + 'bibliography.json').catch(() => ({}))]);
         relations = rel.relations || rel;
+        version = await dataVersion(getJson, DATA);
       }
       history.replaceState(null, '', '?' + toUrl().toString());
       const opts = { maxSteps: +el('steps').value, prune: el('prune').checked, volume: el('volume').checked, sort: el('sort').checked };
@@ -306,7 +307,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
     const injUsed = new Set(evidence.map((e: any) => e.inj.SameAs || e.iid)).size;
     setStatus(`${srcs.length} sources × ${tgts.length} targets: ${cellsUsed} cells with evidence, from ${injUsed} independent injections ` +
       `(${evidence.length} labels). Left out: ${res.dropped.unplaced} labels whose injection or labelled site has no region, ${res.dropped.tie} that lie equally well in two regions` +
-      `${res.dropped.diagonal ? `, ${res.dropped.diagonal} on the diagonal` : ''}. ${last.secs.toFixed(1)} s.`);
+      `${res.dropped.diagonal ? `, ${res.dropped.diagonal} on the diagonal` : ''}. ${versionText(version)}; ${last.secs.toFixed(1)} s.`);
     const table = h('table', { class: `matrix ${mode}` });
     const head = h('tr', {}, h('th', { class: 'corner' }, h('span', { class: 'hint' }, 'source ↓ target →')),
       ...tgts.map((t: string, j: number) => h('th', { class: 'col', 'data-j': j, 'data-tip': `${t}${siteInfo.get(t)?.FullName ? ': ' + siteInfo.get(t).FullName : ''}\nafferents tested by ${nIn(t)} retrograde injections` },
@@ -328,8 +329,8 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
     const used = new Set(evidence.flatMap((e: any) => [e.srcSite, e.tgtSite]));
     for (const [site, list] of last.q.conflicts) if (used.has(site)) for (const c of list) conf.push({ site, c });
     result.replaceChildren(legend, h('div', { class: 'matrixwrap' }, table),
-      referenceSection(evidence, { biblio, catalogOf: (p: string) => catalog.get(p), siteRoot: SITE, filename: 'cocomac_connectome_references.bib', what: 'this connectome' }),
-      conflictSection(conf, last.q.rels, { intro: 'Relations between brain maps that disagree about a site used in this connectome: chains of the same length that say both = and <, = and >, or < and >. Each conflict lists both chains; a wrong relation in one of them can be fixed with a correction in cocomac-data.', filename: 'cocomac_connectome_conflicts.tsv' }));
+      referenceSection(evidence, { biblio, catalogOf: (p: string) => catalog.get(p), siteRoot: SITE, filename: `cocomac_connectome_references${versionTag(version)}.bib`, version, what: 'this connectome' }),
+      conflictSection(conf, last.q.rels, { intro: 'Relations between brain maps that disagree about a site used in this connectome: chains of the same length that say both = and <, = and >, or < and >. Each conflict lists both chains; a wrong relation in one of them can be fixed with a correction in cocomac-data.', filename: `cocomac_connectome_conflicts${versionTag(version)}.tsv`, version }));
   }
 
   // the evidence of one cell, in a box next to it
@@ -380,7 +381,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
     const q = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
     const lines = [['source \\ target', ...last.tgts].map(q).join(','),
       ...last.srcs.map((s: string) => [s, ...last.tgts.map((t: string) => cellValue(last.strengths.get(`${s}\u0000${t}`), how))].map(q).join(','))];
-    download(lines.join('\n') + '\n', `cocomac_connectome_${how}.csv`, 'text/csv');
+    download(lines.join('\n') + '\n', `cocomac_connectome_${how}${versionTag(version)}.csv`, 'text/csv');
   });
   document.getElementById('dljson')!.addEventListener('click', () => {
     if (!last) return;
@@ -390,10 +391,10 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
         evidence: ev.map((e: any) => ({ injection: e.iid, same_as: e.inj.SameAs || null, paper: e.inj.Paper, tracer: e.inj.Tracer, tracing: e.label[1] === 'T' ? 'anterograde' : 'retrograde',
           injection_site: e.inj.BrainSite, labelled_site: e.label[3], density: e.label[4], extent: e.label[5], laminae: e.label[6] ?? null, hemisphere: e.label[2], large: e.large })) };
     });
-    download(JSON.stringify({ settings: Object.fromEntries(toUrl()), sources: last.srcs, targets: last.tgts,
+    download(JSON.stringify({ source: provenance(version, DATA), settings: Object.fromEntries(toUrl()), sources: last.srcs, targets: last.tgts,
       tested: { efferents: Object.fromEntries(last.srcs.map((s: string) => [s, (last.res.testedOut.get(s) || new Set()).size])),
                 afferents: Object.fromEntries(last.tgts.map((t: string) => [t, (last.res.testedIn.get(t) || new Set()).size])) },
-      cells }, null, 1), 'cocomac_connectome.json', 'application/json');
+      cells }, null, 1), `cocomac_connectome${versionTag(version)}.json`, 'application/json');
   });
   form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
   installTips(result);

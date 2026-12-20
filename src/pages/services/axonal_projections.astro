@@ -67,9 +67,10 @@ import F99Styles from '../../components/F99Styles.astro';
   import { createQrt, chainLines } from '../../lib/qrt.js';
   import { buildMarkers } from '../../lib/observer.js';
   import { download } from '../../lib/f99-client.js';
-  import { h, dataSource, installTips, referenceSection, conflictSection } from '../../lib/ui.js';
+  import { h, dataSource, installTips, referenceSection, conflictSection, dataVersion, versionTag, versionText, provenance } from '../../lib/ui.js';
 
   const { DATA, Q, getJson } = dataSource();
+  let version: any = null;                     // the data commit (build/commit.json), recorded in every download
 
   const form = document.getElementById('apform') as HTMLFormElement;
   const status = document.getElementById('status')!, result = document.getElementById('result')!, actions = document.getElementById('actions')!;
@@ -152,8 +153,9 @@ import F99Styles from '../../components/F99Styles.astro';
       const regionOf = createGrouping(qGroup, chosen, siteInfo);
       const ev = evidenceFor(x, q, conn, opts), groups = groupEvidence(ev, regionOf), use = usage(ev);
       last = { x, ev, regionOf, groups, qGroup };
+      version = version || await dataVersion(getJson, DATA);
       render(x, info, ev, groups, use, keys, regionOf, chosen, qGroup, q);
-      setStatus(`${ev.length} pieces of evidence from ${new Set(ev.map((e) => e.inj.Paper)).size} papers.`);
+      setStatus(`${ev.length} pieces of evidence from ${new Set(ev.map((e) => e.inj.Paper)).size} papers; ${versionText(version)}.`);
       actions.hidden = !ev.length;
       const qs = new URLSearchParams({ site: x, cortical: String(fd.get('cortical') || ''), subcortical: String(fd.get('subcortical') || ''),
         large: opts.large ? '1' : '0', contra: opts.contra ? '1' : '0', absent: opts.absent ? '1' : '0',
@@ -180,10 +182,10 @@ import F99Styles from '../../components/F99Styles.astro';
       `As labelled site: ${use.labelledSites} label${use.labelledSites === 1 ? '' : 's'} in ${use.labelPapers} paper${use.labelPapers === 1 ? '' : 's'}.`);
     result.replaceChildren(head, legend, usageP, dataSites,
       section('Incoming projections', 'in', groups.in, x), section('Outgoing projections', 'out', groups.out, x),
-      referenceSection(ev, { biblio, catalogOf, siteRoot: SITE, filename: `cocomac_${x}_references.bib` }),
+      referenceSection(ev, { biblio, catalogOf, siteRoot: SITE, filename: `cocomac_${x}_references${versionTag(version)}.bib`, version }),
       conflictSection((q.conflicts.get(x) || []).map((c: any) => ({ site: x, c })), rels, {
         intro: `Relations between brain maps that disagree about ${x}: chains of the same length that say both = and <, = and >, or < and >. Each conflict lists both chains; a wrong relation in one of them can be fixed with a correction in cocomac-data.`,
-        filename: `cocomac_${x}_conflicts.tsv` }));
+        filename: `cocomac_${x}_conflicts${versionTag(version)}.tsv`, version }));
   }
 
   function section(title: string, dir: string, groups: any[], x: string) {
@@ -265,17 +267,21 @@ import F99Styles from '../../components/F99Styles.astro';
       const m = buildMarkers({ x: last.x, xName: info && info.FullName, own, groups: last.groups,
         regionsData: observerRegions, regionName, summary: summaryText, pageUrl,
         citation: 'Bakker R, Wachtler T, Diesmann M (2012) CoCoMac 2.0 and the future of tract-tracing databases. Front. Neuroinform. 6:30. doi:10.3389/fninf.2012.00030' });
-      download(JSON.stringify(m.json, null, 1), `cocomac_${last.x}.markers.json`, 'application/json');
+      // the package's version is the data commit; when and where from in 'created' and 'sources'
+      if (version) Object.assign(m.json, { version: version.sha.slice(0, 7), created: new Date().toISOString() });
+      if (version) m.json.sources.push({ title: `cocomac-data, ${versionText(version)}`, path: `https://github.com/rbakker/cocomac-data/commit/${version.sha}` });
+      download(JSON.stringify(m.json, null, 1), `cocomac_${last.x}${versionTag(version)}.markers.json`, 'application/json');
       setStatus(`Marker file: ${m.placed} of ${m.total} regions placed in the package` +
         (m.unplaced.length ? `; left out or not placed: ${m.unplaced.slice(0, 8).join(', ')}${m.unplaced.length > 8 ? ', …' : ''}.` : '.'));
     } catch (e) { setStatus(`Marker file: ${e}`, true); }
   });
   document.getElementById('gorefs')!.addEventListener('click', () => document.getElementById('references')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  document.getElementById('dljson')!.addEventListener('click', () => last && download(JSON.stringify(rowsForDownload(), null, 1), `cocomac_connections_${last.x}.json`, 'application/json'));
+  document.getElementById('dljson')!.addEventListener('click', () => last && download(JSON.stringify({ source: provenance(version, DATA), site: last.x, evidence: rowsForDownload() }, null, 1),
+    `cocomac_connections_${last.x}${versionTag(version)}.json`, 'application/json'));
   document.getElementById('dltsv')!.addEventListener('click', () => {
     if (!last) return; const rows = rowsForDownload(); if (!rows.length) return;
     const cols = Object.keys(rows[0]);
-    download([cols.join('\t'), ...rows.map((r: any) => cols.map((c) => String(r[c]).replace(/[\t\n]/g, ' ')).join('\t'))].join('\n') + '\n', `cocomac_connections_${last.x}.tsv`, 'text/tab-separated-values');
+    download([cols.join('\t'), ...rows.map((r: any) => cols.map((c) => String(r[c]).replace(/[\t\n]/g, ' ')).join('\t'))].join('\n') + '\n', `cocomac_connections_${last.x}${versionTag(version)}.tsv`, 'text/tab-separated-values');
   });
   form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
   installTips(result);   // the yellow box: the relations behind a match

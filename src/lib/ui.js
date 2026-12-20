@@ -25,6 +25,21 @@ export function dataSource() {
   return { DATA, Q: DATA + 'build/connectivity/', getJson };
 }
 
+/** The data commit of the data site (build/commit.json: {sha, date}), or null. */
+export async function dataVersion(getJson, DATA) {
+  try { const c = await getJson(DATA + 'build/commit.json'); return c && c.sha ? c : null; } catch (e) { return null; }
+}
+/** '_fb14a7c': the short commit, for file names. */
+export const versionTag = (v) => (v ? '_' + v.sha.slice(0, 7) : '');
+/** 'data commit fb14a7c (2026-12-20)', for status lines and file headers. */
+export const versionText = (v) => (v ? `data commit ${v.sha.slice(0, 7)} (${v.date.slice(0, 10)})` : 'data commit unknown');
+/** Where a download came from: the data site and its commit, when, and the page with all its settings. */
+export const provenance = (v, DATA) => ({
+  data_site: DATA, data_commit: v ? v.sha : null, data_commit_date: v ? v.date : null,
+  data_commit_url: v ? `https://github.com/rbakker/cocomac-data/commit/${v.sha}` : null,
+  downloaded: new Date().toISOString(), page: location.href,
+});
+
 /** The yellow box: the text of data-tip, for any element inside container (hover, or tap on touch screens). */
 export function installTips(container) {
   const box = document.getElementById('tipbox') || document.body.appendChild(h('div', { id: 'tipbox', hidden: true }));   // one box for all containers
@@ -67,7 +82,7 @@ function bibtex(key, b, comment) {
  * injections, then pieces of evidence), after CoCoMac itself. evidence: [{iid, inj, absent}];
  * biblio: bibliography.json (or {}); catalogOf(paper): its catalog entry, the fallback.
  */
-export function referenceSection(evidence, { biblio, catalogOf, siteRoot, filename, what = 'this result' }) {
+export function referenceSection(evidence, { biblio, catalogOf, siteRoot, filename, what = 'this result', version = null }) {
   const per = new Map();
   for (const e of evidence) {
     const p = e.inj.Paper; if (!per.has(p)) per.set(p, { found: new Set(), all: new Set(), pieces: 0 });
@@ -80,7 +95,7 @@ export function referenceSection(evidence, { biblio, catalogOf, siteRoot, filena
       const absentOnly = c.all.size - c.found.size;
       return bibtex(p, b, `${plural(c.found.size, 'injection')} with labels found${absentOnly ? `, ${absentOnly} with absent labels only` : ''}; ${plural(c.pieces, 'piece')} of evidence`);
     })];
-  const pre = h('pre', { class: 'bib' }, ...entries);
+  const pre = h('pre', { class: 'bib' }, h('span', { class: 'hint' }, `% CoCoMac (cocomac.org), ${versionText(version)}, ${location.href}\n\n`), ...entries);
   const copy = h('button', { type: 'button' }, 'Copy BibTeX'), dl = h('button', { type: 'button' }, 'Download .bib');
   copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(pre.textContent || ''); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Copy failed'; } });
   dl.addEventListener('click', () => saveText(pre.textContent || '', filename, 'application/x-bibtex'));
@@ -98,7 +113,7 @@ const SYM = { I: '=', S: '<', L: '>' };
  * Real conflicts: chains of the same (shortest) length between two sites that disagree (= with <, = with >,
  * < with >). items: [{site, c}] with c from the QRT's conflicts. Shows at most `limit`, all in the download.
  */
-export function conflictSection(items, rels, { intro, filename, limit = 200 }) {
+export function conflictSection(items, rels, { intro, filename, limit = 200, version = null }) {
   const seen = new Set(), list = [];
   for (const { site, c } of items) {                     // a pair once, whichever end it was found from
     const k = [site, c.other].sort().join('\u0000');
@@ -111,7 +126,7 @@ export function conflictSection(items, rels, { intro, filename, limit = 200 }) {
       ` — chains of ${plural(c.steps, 'step')} disagree; ${c.used ? `used: ${site} ${SYM[c.used]} ${c.other}` : 'neither is used'}`),
     ...c.codes.map((k, i) => chainList(`${site} ${WORD[k] || k} ${c.other}:`, c.chains[i]))));
   const dl = h('button', { type: 'button' }, 'Download all (TSV)');
-  dl.addEventListener('click', () => saveText(['site\tother\tcodes\tsteps\tused\tchains',
+  dl.addEventListener('click', () => saveText([`# CoCoMac conflicts, ${versionText(version)}, ${location.href}`, 'site\tother\tcodes\tsteps\tused\tchains',
     ...list.map(({ site, c }) => [site, c.other, c.codes.map((k) => SYM[k]).join(' '), c.steps, c.used ? SYM[c.used] : '',
       c.codes.map((k, i) => chainLines(rels, c.chains[i]).join(' ; ')).join(' | ')].join('\t'))].join('\n') + '\n', filename, 'text/tab-separated-values'));
   return h('div', { class: 'apsection', id: 'conflicts' },

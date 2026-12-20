@@ -367,7 +367,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
     const pth = p.paths[p.region] || {}, member = pth.member || pth.via || p.region;
     return [head, `${site} ${p.code === 'I' ? '=' : '<'} ${regionName(p.region)} (${p.atlas})`, ...chainLines(last.q.rels, pth.chain || []),
       pth.via && pth.via !== member ? `${pth.via} lies inside ${member}` : '',
-      member !== p.region ? `${member} ${last.q && p.atlas.startsWith('PHT00-5') ? 'is grouped in' : 'lies inside'} ${regionName(p.region)}  (${p.atlas} hierarchy)` : ''].filter(Boolean).join('\n');
+      member !== p.region ? `${member} lies inside ${regionName(p.region)}  (${p.atlas} hierarchy)` : ''].filter(Boolean).join('\n');
   };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cellBox.hidden = true; });
 

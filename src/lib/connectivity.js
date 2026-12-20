@@ -79,7 +79,7 @@ export function createGrouping(q, chosen, siteInfo) {
     return r;
   };
 }
-/** A site's region in one atlas {sites, set?, groupOf?}; with groupOf the region is the site's group (PHT00-5). */
+/** A site's region in one atlas {sites, set?, groupOf?}; with groupOf the region is the site's group. */
 export function atlasRegion(q, site, atlas) {
   const r = q.regionIn(site, atlas.sites, atlas.set || (atlas.set = new Set(atlas.sites)));
   const groupOf = atlas.groupOf || atlas.group_of;         // group_of in atlases.json

@@ -4,7 +4,7 @@
 // upward through QRT (the site is, or lies inside, a site of the atlas map), the most specific hit, then up the
 // atlas's hierarchy to a chosen region. Pure functions: no DOM, no fetching.
 //
-// An atlas selection: {key, sites} for an atlas without levels (PHT00, PHT00-5 with groupOf, M132, FV91, RM),
+// An atlas selection: {key, sites} for an atlas without levels (PHT00 for the subcortex, M132, FV91, RM),
 // or {key: 'CHARM'|'SARM'|'PHT00ctx', hierarchy: {levels, parent, level}, regions} for a parcellation by level: the regions of one
 // level, then ops in order: 'split:<site>' (the site becomes its children) and 'merge:<site>' (the site's
 // descendants in the selection become the site).

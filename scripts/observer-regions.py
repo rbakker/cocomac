@@ -4,12 +4,13 @@
 The Axonal projections page builds a marker file (<site>.markers.json) for tractogram.observer from it: one point
 per region, placed in that region of a label volume of the package (the observer puts it at the region's deepest
 point), and links between them. This file tells the page, per atlas of the page (CHARM-5, CHARM-6, SARM-5, SARM-6,
-PHT00, PHT00-5, M132, FV91), which regions of which label volume each CoCoMac region covers, and gives the rows of
+PHT00ctx-5, PHT00ctx-6, PHT00, M132, FV91), which regions of which label volume each CoCoMac region covers, and gives the rows of
 those region tables (index, acr, parent) so the page can copy what it needs into the marker file.
 
     python scripts/observer-regions.py <datapackage.json of the package> <cocomac-data clone> <atlases.json> [out]
 
-atlases.json: build/connectivity/atlases.json of the data site (the page's atlases, with PHT00-5's group_of).
+atlases.json: build/connectivity/atlases.json of the data site (the page's atlases); hierarchy.json next to it
+gives the PHT00ctx groups (a level-5 region is the union of its PHT00 sites' labels).
 Names are matched as tools/volume_relations.py of cocomac-data does: CHARM/SARM by their key-table names (SARM
 with the package's "SARM:" prefix), PHT00 through the CIVM labels of Calabrese et al. 2015 (CBCetal15, with
 atlases/PHT00_label_names.csv where the names differ; a parent area is the union of its labels), M132 and FV91 by
@@ -66,23 +67,24 @@ def pht00(site):
 
 ATLASES = [("CHARM-5", "cortical", "charm-sarm", charm_sarm), ("CHARM-6", "cortical", "charm-sarm", charm_sarm),
            ("SARM-5", "subcortical", "charm-sarm", charm_sarm), ("SARM-6", "subcortical", "charm-sarm", charm_sarm),
-           ("PHT00", "cortical", "pht00", pht00), ("M132", "cortical", "m132", lambda s: by_name(s, "m132")),
+           ("PHT00", "subcortical", "pht00", pht00), ("PHT00ctx-6", "cortical", "pht00", pht00),
+           ("M132", "cortical", "m132", lambda s: by_name(s, "m132")),
            ("FV91", "cortical", "fv91", lambda s: by_name(s, "fv91"))]
 atlases, report = {}, []
 for key, group, t, find in ATLASES:
     regions = {s: find(s) for s in atl[group][key]["sites"]}
     atlases[key] = {"table": t, "regions": {s: v for s, v in regions.items() if v}}
     report.append(f"{key}: {len(atlases[key]['regions'])} of {len(regions)} regions in {t}")
-# PHT00-5: a group is the union of its members' labels
-p5 = atl["cortical"]["PHT00-5"]
+# PHT00ctx-5: a group is the union of the labels of its PHT00 sites (level 6)
+hier = json.load(open(os.path.join(os.path.dirname(atlases_json), "hierarchy.json"), encoding="utf-8"))["PHT00ctx"]
 groups = {}
-for s, g in p5["group_of"].items():
-    labs = atlases["PHT00"]["regions"].get(s)
+for s, g in hier["parent"].items():
+    labs = atlases["PHT00ctx-6"]["regions"].get(s)
     if labs:
         groups.setdefault(g, [])
         groups[g] += [x for x in labs if x not in groups[g]]
-atlases["PHT00-5"] = {"table": "pht00", "regions": groups}
-report.append(f"PHT00-5: {len(groups)} of {len(set(p5['group_of'].values()))} groups in pht00")
+atlases["PHT00ctx-5"] = {"table": "pht00", "regions": groups}
+report.append(f"PHT00ctx-5: {len(groups)} of {len(hier['levels']['5'])} groups in pht00")
 
 json.dump({"package": pkg.get("name"), "title": pkg.get("title"), "space": pkg.get("space"), "tables": tables, "atlases": atlases},
           open(out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))

@@ -256,7 +256,7 @@ import F99Styles from '../../components/F99Styles.astro';
       const info = siteInfo.get(last.x), r0 = last.regionOf(last.x);
       // where the selected site goes: its region in the chosen atlas, else in the package's other atlases (finest first)
       const own: any[] = [r0 && r0.atlas ? r0 : null];
-      for (const [g, k] of [['cortical', 'CHARM-6'], ['subcortical', 'SARM-6'], ['cortical', 'M132'], ['cortical', 'FV91'], ['cortical', 'PHT00'], ['cortical', 'CHARM-5'], ['subcortical', 'SARM-5']]) {
+      for (const [g, k] of [['cortical', 'CHARM-6'], ['subcortical', 'SARM-6'], ['cortical', 'M132'], ['cortical', 'FV91'], ['cortical', 'PHT00ctx-6'], ['subcortical', 'PHT00'], ['cortical', 'CHARM-5'], ['cortical', 'PHT00ctx-5'], ['subcortical', 'SARM-5']]) {
         const a = atlases[g] && atlases[g][k]; if (!a) continue;
         const r = atlasRegion(last.qGroup, last.x, { key: k, sites: a.sites, groupOf: a.group_of });
         if (r) own.push({ ...r, atlas: k });

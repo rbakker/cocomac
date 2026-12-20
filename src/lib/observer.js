@@ -15,12 +15,16 @@ const strengthOf = (g) => {
   for (const k of ['dense', 'moderate', 'sparse', 'unspecified']) if (g.byDensity[k]) return STRENGTH[k];
   return 0.5;
 };
+// role sets colour and size of a point; the direction of a connection is carried by the link cones
 const ROLES = [
-  { value: 'selected', label: 'selected site', color: [255, 210, 0] },
-  { value: 'afferent', label: 'projects to the site', color: [40, 110, 230] },
-  { value: 'efferent', label: 'receives from the site', color: [225, 50, 40] },
-  { value: 'both', label: 'both directions', color: [160, 60, 200] },
-  { value: 'absent', label: 'absent only', color: [150, 150, 150] },
+  { value: 'source', label: 'injection site', color: [255, 210, 0], size: 1 },
+  { value: 'linked', label: 'connected', color: [200, 200, 200], size: 0.667 },
+  { value: 'absent', label: 'tested, absent', color: [110, 110, 110], size: 0.667 },
+];
+// the direction of each end of a link: outgoing (site -> region) red, incoming (region -> site) blue
+const DIRECTIONS = [
+  { value: 'efferent', label: 'outgoing (site → region)', color: [225, 50, 40] },
+  { value: 'afferent', label: 'incoming (region → site)', color: [80, 80, 210] },
 ];
 
 /**
@@ -92,14 +96,14 @@ export function buildMarkers({ x, xName, own, groups, regionsData, regionName, s
     const a = Object.entries(regionsData.atlases).find(([, v]) => v.regions[x]);
     if (a) { ownWhere = place(x, a[0]); ownAtlas = a[0]; }
   }
-  row(x, xName ? `${x}: ${xName}` : x, ownAtlas, 'selected', ownWhere,
+  row(x, xName ? `${x}: ${xName}` : x, ownAtlas, 'source', ownWhere,
     { afferent: null, efferent: null, afferent_injections: null, efferent_injections: null, papers: null,
       afferent_summary: null, efferent_summary: null, url: pageUrl(x) });
   if (!ownWhere) unplaced.unshift(`${x} (the selected site: not in the package's atlases)`);
   for (const p of partners.values()) {
     const where = place(p.region, p.atlas), name = regionName(p.region);
     const inS = strengthOf(p.in), outS = strengthOf(p.out);
-    const role = (inS > 0 && outS > 0) ? 'both' : inS > 0 ? 'afferent' : outS > 0 ? 'efferent' : 'absent';
+    const role = inS > 0 || outS > 0 ? 'linked' : 'absent';           // absent: only absent connections
     const id = `${p.atlas}:${name}`;
     row(id, name, p.atlas, role, where, {
       afferent: inS, efferent: outS,
@@ -164,21 +168,23 @@ export function buildMarkers({ x, xName, own, groups, regionsData, regionName, s
           foreignKeys: used.map((t) => ({ fields: [`region_${t}`], reference: { resource: `cocomac-${t}-regions`, fields: ['acr'] } })),
         },
         geometry: { region: used.map((t) => ({ fields: [`region_${t}`] })), default_hemisphere: 'L' },
-        style: { color_by: 'role', size_by: 'papers', size_mm: [1.5, 4] } },
+        style: { color_by: 'role', size_by: 'role', size_mm: 1.5 } },
       { name: 'connections', type: 'table', title: `Connections of ${x}`,
-        data: [['from', 'to', '>>strength', '<<strength', 'efferent_injections', 'afferent_injections'],
-               ...links.map((l) => [l.from, l.to, l['>>strength'], l['<<strength'], l.efferent_injections, l.afferent_injections])],
+        data: [['from', 'to', '>>strength', '<<strength', '>>direction', '<<direction', 'efferent_injections', 'afferent_injections'],
+               ...links.map((l) => [l.from, l.to, l['>>strength'], l['<<strength'], 'efferent', 'afferent', l.efferent_injections, l.afferent_injections])],
         schema: {
           fields: [
             { name: 'from', type: 'string' }, { name: 'to', type: 'string' },
             num('>>strength', `from ${x} to the region: strongest label`, { direction: 'from-to', of: 'strength', range: [0, 3] }),
-            num('<<strength', `from the region to ${x}: strongest label`, { direction: 'to-from', of: 'strength', range: [0, 3] }),
+            num('<<strength', `from the region to ${x}: strongest label`, { direction: 'to-from', of: 'strength' }),
+            { name: '>>direction', type: 'string', direction: 'from-to', of: 'direction', categories: DIRECTIONS },
+            { name: '<<direction', type: 'string', direction: 'to-from', of: 'direction' },
             { name: 'efferent_injections', type: 'integer' }, { name: 'afferent_injections', type: 'integer' },
           ],
           foreignKeys: [{ fields: ['from'], reference: { resource: 'regions', fields: ['id'] } },
                         { fields: ['to'], reference: { resource: 'regions', fields: ['id'] } }],
         },
-        style: { width_by: 'strength', width_mm: [0.15, 1.2], color_by: 'to.role' } },
+        style: { width_by: 'strength', width_mm: [0.1, 1.0], color_by: 'direction', two_way: 'cones' } },
     ],
   };
   const placed = rows.filter((r) => used.some((t) => r[`region_${t}`])).length;

@@ -76,10 +76,16 @@ export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune 
       const found = [...codes.keys()].sort().join('');
       const code = codes.size === 1 ? found : found === 'IS' ? 'S' : found === 'IL' ? 'L' : null;
       if (code) out.push([other, code, steps, codes.get(code)]);
-      else conf.push({ other, kind: 'contradiction', steps, codes: [...codes.keys()].sort(), chains: [...codes.values()] });
+      // a real conflict: chains of the same (shortest) length that disagree, = with <, = with >, or < with >;
+      // used: what is kept (= and < gives <, = and > gives >), null when nothing is (< and >)
+      if (codes.size > 1) conf.push({ other, kind: 'contradiction', steps, codes: [...codes.keys()].sort(), chains: [...codes.keys()].sort().map((c) => codes.get(c)), used: code });
     }
     cache.set(s, out);
-    if (conf.length && !upward) conflicts.set(s, conf);
+    if (conf.length) {                       // the upward search (I and S only) can meet the same conflicts: merge
+      const all = conflicts.get(s) || [];
+      for (const c of conf) if (!all.some((d) => d.other === c.other)) all.push(c);
+      conflicts.set(s, all);
+    }
     return out;
   }
 
@@ -112,11 +118,7 @@ export function createQrt(relations, mapOf, { maxSteps = 4, sort = false, prune 
         if (f) { drop.add(e[0]); why.set(e[0], { reason: 'unrelated', against: [f[0]], againstCode: f[1], againstChain: f[3] }); }
       }
     }
-    if (drop.size && !upward) {
-      const conf = conflicts.get(s) || [];
-      for (const e of out) if (why.has(e[0])) conf.push({ other: e[0], kind: 'pruned', steps: e[2], chains: [e[3]], ...why.get(e[0]) });
-      conflicts.set(s, conf);
-    }
+    // dropped identities (why) are not listed as conflicts: a shorter or equally short identity in the same map won
     const kept = out.filter((e) => !drop.has(e[0]));
     cache.set(s, kept);
     return kept;

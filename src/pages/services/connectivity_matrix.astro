@@ -1,4 +1,386 @@
 ---
-import DisabledServicePage from '../../components/DisabledServicePage.astro';
+// Connectome construction (successor of services/connectivity_matrix.php): the connections between a list of
+// source regions and a list of target regions, in CoCoMac's atlases that have been ported to NMT v2.
+// The rules are those of Axonal projections: src/lib/qrt.js (chains), src/lib/connectivity.js (evidence rules and
+// strength measures), src/lib/connectome.js (placing sites in the chosen regions, the cells).
+import FancyLayout from '../../layouts/FancyLayout.astro';
+import F99Styles from '../../components/F99Styles.astro';
+const sides = [['src', 'Sources'], ['tgt', 'Targets']];
 ---
-<DisabledServicePage href="services/connectivity_matrix/" />
+<FancyLayout href="services/connectivity_matrix/">
+  <F99Styles />
+  <form class="applet" id="cmform">
+    <table><tbody>
+      {sides.map(([s, title]) => (
+        <tr class={`side side-${s}`}><td>{title}{s === 'tgt' && <><br /><label class="hint"><input type="checkbox" name="same" value="1" checked /> same as sources</label></>}</td><td>
+          <div class="pick">
+            cortical <select name={`${s}C`} data-group="cortical"></select>
+            <select name={`${s}CL`} class="level" title="level of the hierarchy"></select>
+            &nbsp; subcortical <select name={`${s}S`} data-group="subcortical"></select>
+            <select name={`${s}SL`} class="level" title="level of the hierarchy"></select>
+          </div>
+          <details class="regions" data-side={s}><summary></summary><div class="regionlist"></div></details>
+        </td></tr>
+      ))}
+      <tr><td>Matching sites</td><td>
+        chains of at most <select name="steps"><option>1</option><option>2</option><option>3</option><option selected>4</option></select> relations;
+        <label><input type="checkbox" name="prune" value="1" checked /> drop chains that contradict closer ones</label>;
+        <label><input type="checkbox" name="volume" value="1" checked /> relations measured from atlas volumes</label>;
+        <label><input type="checkbox" name="sort" value="1" /> use SORT relations</label></td></tr>
+      <tr><td>Include</td><td>
+        <label><input type="checkbox" name="large" value="1" /> large injections (spread into neighbouring sites)</label><br />
+        <label><input type="checkbox" name="contra" value="1" /> labels in the contralateral hemisphere</label><br />
+        <label><input type="checkbox" name="absent" value="1" checked /> absent connections (looked for, not found)</label><br />
+        <label><input type="checkbox" name="diagonal" value="1" checked /> connections of a region with itself (the diagonal)</label>
+      </td></tr>
+    </tbody></table>
+    <button type="submit" disabled>Construct the connectome</button>
+  </form>
+
+  <div class="f99-status" id="status"></div>
+  <div class="f99-actions" id="actions" hidden>
+    Show <select id="measure">
+      <option value="heat:max">heat map: maximum strength</option>
+      <option value="heat:best" selected>heat map: best estimate</option>
+      <option value="text:max">numbers: maximum strength</option>
+      <option value="text:best">numbers: best estimate</option>
+      <option value="text:extended">numbers: all injections (3×4, 2×1, …)</option>
+      <option value="text:injections">numbers: injections</option>
+    </select>
+    <button type="button" id="dlcsv">Download matrix (CSV)</button>
+    <button type="button" id="dljson">Download all (JSON)</button>
+    <button type="button" id="gorefs">Citations</button>
+    <button type="button" id="goconf">Conflicts</button>
+  </div>
+  <div id="result"></div>
+
+  <details class="note">
+    <summary>How the connectome is made</summary>
+    <p>Every injection and every labelled site reported in CoCoMac is placed in one of the chosen regions, as on the Coverage
+    page: through chains of relations (at most 4), the site is, or lies inside, a site of the atlas map, the most specific
+    one, and from there up the atlas's hierarchy to a chosen region. Subcortical nuclei go to the subcortical atlas first,
+    other sites to the cortical one. A site that lies equally well in two regions, or that is larger than a chosen region,
+    is left out. The rules for a piece of evidence are those of <a href="../axonal_projections/">Axonal projections</a>:
+    an absent label in a site that lies inside a region says nothing about the region; large injections only when chosen;
+    an injection reported again (SameAs) counts once.</p>
+    <p>Anterograde tracers: the injection site is the source, the labelled site the target; retrograde tracers the reverse.
+    Per cell, each independent injection gives its strongest label: 3 dense, 2 moderate, X present (strength not given),
+    1 sparse, 0 absent (looked for, not found). The <b>maximum</b> is the strongest of these; the <b>best estimate</b>
+    a maximum that one report cannot set alone: the values from high to low, each injection weighing 1 except X, which
+    counts as a 2 with a quarter of the weight, and the highest value whose share from the top exceeds a quarter of all
+    (3,2 gives 3; 3,2,2 gives 3; 3,2,2,2 gives 2). A blank cell: no injection reported anything about it.</p>
+    <p>Row and column headers say how many injections test a region: anterograde injections placed in a source region
+    (its efferents), retrograde ones in a target region (its afferents).</p>
+  </details>
+</FancyLayout>
+
+<script>
+  import { createQrt, chainLines } from '../../lib/qrt.js';
+  import { levelRegions, hierarchyOrder, createPlacer, buildConnectome, cellStrengths } from '../../lib/connectome.js';
+  import { h, dataSource, installTips, referenceSection, conflictSection } from '../../lib/ui.js';
+  import { download } from '../../lib/f99-client.js';
+
+  const { DATA, Q, getJson } = dataSource();
+  const SITE = new URL('../../', location.href.split('?')[0]).href;
+  const form = document.getElementById('cmform') as HTMLFormElement;
+  const status = document.getElementById('status')!, result = document.getElementById('result')!, actions = document.getElementById('actions')!;
+  const setStatus = (m: string, err = false) => { status.textContent = m; status.classList.toggle('error', err); };
+  const el = (n: string) => form.elements.namedItem(n) as any;
+  const LEVELLED: Record<string, string> = { CHARM: 'cortical', SARM: 'subcortical' };
+
+  let sites: any[] = [], siteInfo = new Map<string, any>(), atlases: any, hier: any, conn: any, relations: any, biblio: any = {}, catalog = new Map<string, any>();
+  let last: any = null;
+  const ops: Record<string, string[]> = { srcC: [], srcS: [], tgtC: [], tgtS: [] };   // split / merge per atlas choice
+  const regionName = (r: string) => (r.startsWith('P5_') ? r.slice(3) : r.slice(r.indexOf('-') + 1));
+
+  // ---- the choice of regions ---------------------------------------------------------------------------
+  function fillAtlases(sel: HTMLSelectElement, group: string) {
+    const opts = [h('option', { value: '' }, '(none)')];
+    const lv = group === 'cortical' ? 'CHARM' : 'SARM';
+    opts.push(h('option', { value: lv }, `${lv} (${group === 'cortical' ? 'Jung et al. 2021' : 'Hartig et al. 2021'}), by level`));
+    for (const [k, v] of Object.entries(atlases[group]) as any) if (!/^(CHARM|SARM)-\d$/.test(k)) opts.push(h('option', { value: k }, `${k}: ${v.label}`));
+    sel.replaceChildren(...opts);
+  }
+  function fillLevels(sel: HTMLSelectElement) {
+    sel.replaceChildren(...['1', '2', '3', '4', '5', '6'].map((n) => h('option', { value: n }, `level ${n}`)));
+    sel.value = '5';
+  }
+  /** The selection of one side: {cortical, subcortical}, each {key, label, sites|hierarchy+regions, groupOf}. */
+  function selectionOf(side: string) {
+    const out: any = {};
+    for (const [g, c] of [['cortical', 'C'], ['subcortical', 'S']]) {
+      const key = el(`${side}${c}`).value;
+      if (!key) continue;
+      if (LEVELLED[key]) {
+        const level = el(`${side}${c}L`).value, H = hier[key];
+        out[g] = { key: `${key}-${level}${ops[side + c].length ? '*' : ''}`, label: key, hierarchy: H, regions: levelRegions(H, level, ops[side + c]) };
+      } else {
+        const a = atlases[g][key];
+        out[g] = { key, label: key, sites: a.sites, regions: a.group_of ? [...new Set(Object.values(a.group_of))] : a.sites, groupOf: a.group_of };
+      }
+    }
+    return out;
+  }
+  const regionsOf = (sel: any) => [...(sel.cortical ? sel.cortical.regions : []), ...(sel.subcortical ? sel.subcortical.regions : [])];
+
+  // the region list of one side, with split (into the next level) and merge (into the parent) for CHARM / SARM
+  function showRegions(side: string) {
+    const box = form.querySelector(`details.regions[data-side="${side}"]`) as HTMLDetailsElement;
+    const sel = selectionOf(side), list = box.querySelector('.regionlist')!;
+    const parts: any[] = [];
+    for (const [g, c] of [['cortical', 'C'], ['subcortical', 'S']]) {
+      const a = sel[g]; if (!a) continue;
+      const H = a.hierarchy, children = new Map<string, number>();
+      if (H) for (const p of Object.values(H.parent) as string[]) children.set(p, (children.get(p) || 0) + 1);
+      parts.push(h('div', { class: 'rgroup' }, h('b', {}, `${a.label}${H ? ` level ${el(`${side}${c}L`).value}` : ''}: ${a.regions.length} regions`),
+        ops[side + c].length ? h('button', { type: 'button', class: 'mini', onclick: () => { ops[side + c] = []; showRegions(side); } }, 'reset splits and merges') : null,
+        h('div', { class: 'chips' }, ...a.regions.map((r: string) => h('span', { class: 'chip' }, regionName(r),
+          // the level, for a region from another level than the chosen one (a split or merge)
+          H && !(H.levels[el(`${side}${c}L`).value] || []).includes(r) ? h('span', { class: 'lv', title: 'level' }, String(H.level[r])) : null,
+          H && children.get(r) ? h('button', { type: 'button', title: `split ${regionName(r)} into its parts`, onclick: () => { ops[side + c].push(`split:${r}`); showRegions(side); } }, '⊕') : null,
+          H && H.parent[r] ? h('button', { type: 'button', title: `merge into ${regionName(H.parent[r])}`, onclick: () => { ops[side + c].push(`merge:${H.parent[r]}`); showRegions(side); } }, '⊖') : null)))));
+    }
+    list.replaceChildren(...(parts.length ? parts : [h('span', { class: 'hint' }, 'no atlas chosen')]));
+    const n = regionsOf(sel).length;
+    box.querySelector('summary')!.textContent = `${n} regions${Object.values(ops).some((o) => o.length) ? ' (with splits or merges)' : ''}: show, split (⊕) or merge (⊖)`;
+  }
+  function syncSides() {
+    const same = el('same').checked;
+    (form.querySelector('tr.side-tgt .pick') as HTMLElement).hidden = same;
+    (form.querySelector('details.regions[data-side="tgt"]') as HTMLElement).hidden = same;
+    for (const [s, c] of [['src', 'C'], ['src', 'S'], ['tgt', 'C'], ['tgt', 'S']]) (el(`${s}${c}L`) as HTMLElement).hidden = !LEVELLED[el(`${s}${c}`).value];
+    showRegions('src'); if (!same) showRegions('tgt');
+  }
+
+  // ---- settings in the address ---------------------------------------------------------------------------
+  const FLAGS = ['prune', 'volume', 'sort', 'large', 'contra', 'absent', 'diagonal', 'same'];
+  function toUrl() {
+    const p = new URLSearchParams();
+    if (DATA !== 'https://rbakker.github.io/cocomac-data/') p.set('data', DATA);
+    for (const s of el('same').checked ? ['src'] : ['src', 'tgt']) for (const c of ['C', 'S']) {
+      const k = el(`${s}${c}`).value; p.set(`${s}${c}`, LEVELLED[k] ? `${k}-${el(`${s}${c}L`).value}` : k || 'none');
+      if (ops[s + c].length) p.set(`${s}${c}ops`, ops[s + c].join(','));
+    }
+    p.set('steps', el('steps').value);
+    for (const f of FLAGS) p.set(f, el(f).checked ? '1' : '0');
+    return p;
+  }
+  function fromUrl() {
+    const q = new URLSearchParams(location.search);
+    for (const s of ['src', 'tgt']) for (const c of ['C', 'S']) {
+      const v = q.get(`${s}${c}`); if (!v) continue;
+      const m = v.match(/^(CHARM|SARM)-(\d)$/);
+      el(`${s}${c}`).value = m ? m[1] : v === 'none' ? '' : v;
+      if (m) el(`${s}${c}L`).value = m[2];
+      if (q.get(`${s}${c}ops`)) ops[s + c] = q.get(`${s}${c}ops`)!.split(',');
+    }
+    if (q.has('steps')) el('steps').value = q.get('steps');
+    for (const f of FLAGS) if (q.has(f)) el(f).checked = q.get(f) === '1';
+    return q.has('srcC') || q.has('srcS');
+  }
+
+  // ---- loading -------------------------------------------------------------------------------------------
+  async function init() {
+    setStatus('Loading brain sites and atlases…');
+    let cat: any[];
+    [sites, atlases, hier, cat] = await Promise.all([getJson(DATA + 'build/cocomac-db/brainsites.json'), getJson(Q + 'atlases.json'),
+      getJson(Q + 'hierarchy.json'), getJson(DATA + 'build/catalog.json').catch(() => [])]);
+    siteInfo = new Map(sites.map((s) => [s.BrainSite, s]));
+    catalog = new Map(cat.map((p: any) => [p.TextID, p]));
+    for (const s of ['src', 'tgt']) for (const [c, g, def] of [['C', 'cortical', 'CHARM'], ['S', 'subcortical', 'SARM']]) {
+      fillAtlases(el(`${s}${c}`), g); el(`${s}${c}`).value = def; fillLevels(el(`${s}${c}L`));
+    }
+    const go = fromUrl();
+    for (const s of ['src', 'tgt']) for (const c of ['C', 'S']) {
+      el(`${s}${c}`).addEventListener('change', () => { ops[s + c] = []; syncSides(); });
+      el(`${s}${c}L`).addEventListener('change', () => { ops[s + c] = []; syncSides(); });
+    }
+    el('same').addEventListener('change', syncSides);
+    syncSides();
+    (form.querySelector('button[type=submit]') as HTMLButtonElement).disabled = false;
+    setStatus('');
+    if (go) run();
+  }
+
+  const qrts = new Map<string, any>();
+  const qrtFor = (o: any) => { const k = JSON.stringify(o); if (!qrts.has(k)) qrts.set(k, createQrt(relations, new Map(sites.map((s) => [s.BrainSite, s.map])), o)); return qrts.get(k); };
+
+  async function run() {
+    const btn = form.querySelector('button[type=submit]') as HTMLButtonElement;
+    btn.disabled = true; actions.hidden = true; result.replaceChildren();
+    try {
+      setStatus('Loading the connectivity data…');
+      if (!conn) {
+        let rel: any;
+        [conn, rel, biblio] = await Promise.all([getJson(Q + 'connectivity.json'), getJson(Q + 'relations.json'), getJson(Q + 'bibliography.json').catch(() => ({}))]);
+        relations = rel.relations || rel;
+      }
+      history.replaceState(null, '', '?' + toUrl().toString());
+      const opts = { maxSteps: +el('steps').value, prune: el('prune').checked, volume: el('volume').checked, sort: el('sort').checked };
+      const q = qrtFor(opts);
+      const srcSel = selectionOf('src'), tgtSel = el('same').checked ? srcSel : selectionOf('tgt');
+      const srcs = regionsOf(srcSel), tgts = regionsOf(tgtSel);
+      if (!srcs.length || !tgts.length) throw new Error('choose at least one atlas for the sources and the targets');
+      const placeSrc = createPlacer(q, srcSel, siteInfo), placeTgt = el('same').checked ? placeSrc : createPlacer(q, tgtSel, siteInfo);
+      const t0 = performance.now();
+      const res = await buildConnectome(conn, placeSrc, placeTgt, { large: el('large').checked, contra: el('contra').checked,
+        absent: el('absent').checked, diagonal: el('diagonal').checked,
+        onProgress: (f: number) => setStatus(`Placing injections and labels in the regions… ${Math.round(f * 100)}%`) });
+      const strengths = cellStrengths(res.cells);
+      // sort CHARM / SARM regions by the hierarchy, cortical first
+      const order = (sel: any, list: string[]) => {
+        const out: string[] = [];
+        for (const g of ['cortical', 'subcortical']) { const a = sel[g]; if (!a) continue; out.push(...(a.hierarchy ? [...a.regions].sort(hierarchyOrder(a.hierarchy)) : a.regions)); }
+        return out.filter((r) => list.includes(r));
+      };
+      last = { srcs: order(srcSel, srcs), tgts: order(tgtSel, tgts), res, strengths, q, srcSel, tgtSel, secs: (performance.now() - t0) / 1000 };
+      render();
+      actions.hidden = false;
+    } catch (e: any) {
+      setStatus(`Could not construct the connectome: ${e.message || e}`, true);
+    } finally { btn.disabled = false; }
+  }
+
+  // ---- showing it ----------------------------------------------------------------------------------------
+  const COLORS: Record<string, string> = { '3': '#b2182b', '2': '#ef6548', X: '#fdae61', '1': '#fee08b', '0': '#c6dbef' };
+  const LABEL: Record<string, string> = { '3': 'dense', '2': 'moderate', X: 'present, strength not given', '1': 'sparse', '0': 'absent' };
+  function cellValue(s: any, how: string) {
+    if (!s) return '';
+    return how === 'max' ? s.max : how === 'best' ? s.best : how === 'extended' ? s.extended : how === 'injections' ? String(s.injections) : '';
+  }
+  function render() {
+    const { srcs, tgts, res, strengths } = last;
+    const [mode, how] = (document.getElementById('measure') as HTMLSelectElement).value.split(':');
+    const nIn = (r: string) => (res.testedIn.get(r) || new Set()).size, nOut = (r: string) => (res.testedOut.get(r) || new Set()).size;
+    const cellsUsed = [...strengths.keys()].length;
+    const evidence = [...res.cells.values()].flat();
+    const injUsed = new Set(evidence.map((e: any) => e.inj.SameAs || e.iid)).size;
+    setStatus(`${srcs.length} sources × ${tgts.length} targets: ${cellsUsed} cells with evidence, from ${injUsed} independent injections ` +
+      `(${evidence.length} labels). Left out: ${res.dropped.unplaced} labels whose injection or labelled site has no region, ${res.dropped.tie} that lie equally well in two regions` +
+      `${res.dropped.diagonal ? `, ${res.dropped.diagonal} on the diagonal` : ''}. ${last.secs.toFixed(1)} s.`);
+    const table = h('table', { class: `matrix ${mode}` });
+    const head = h('tr', {}, h('th', { class: 'corner' }, h('span', { class: 'hint' }, 'source ↓ target →')),
+      ...tgts.map((t: string, j: number) => h('th', { class: 'col', 'data-j': j, 'data-tip': `${t}${siteInfo.get(t)?.FullName ? ': ' + siteInfo.get(t).FullName : ''}\nafferents tested by ${nIn(t)} retrograde injections` },
+        h('span', {}, regionName(t)))));
+    const body = srcs.map((s: string, i: number) => h('tr', {},
+      h('th', { class: 'row', 'data-tip': `${s}${siteInfo.get(s)?.FullName ? ': ' + siteInfo.get(s).FullName : ''}\nefferents tested by ${nOut(s)} anterograde injections` },
+        regionName(s), h('span', { class: 'n' }, String(nOut(s)))),
+      ...tgts.map((t: string, j: number) => {
+        const st = strengths.get(`${s}\u0000${t}`);
+        if (!st) return h('td', {});
+        const v = cellValue(st, how === 'extended' || how === 'injections' ? how : how), key = mode === 'heat' ? (how === 'max' ? st.max : st.best) : null;
+        return h('td', { 'data-i': i, 'data-j': j, class: 'has', style: key ? `background:${COLORS[key]}` : '' }, mode === 'text' ? v : '');
+      })));
+    table.append(head, ...body);
+    table.addEventListener('click', (ev) => { const td = (ev.target as Element).closest('td.has') as HTMLElement; if (td) showCell(srcs[+td.dataset.i!], tgts[+td.dataset.j!], ev as MouseEvent); });
+    const legend = h('p', { class: 'legend' }, ...['3', '2', 'X', '1', '0'].map((k) => h('span', {}, h('i', { style: `background:${COLORS[k]}` }), ` ${k} ${LABEL[k]} `)),
+      h('span', { class: 'hint' }, ' · blank: nothing reported · the number after a source: its anterograde injections · click a cell for the evidence'));
+    const conf: any[] = [];
+    const used = new Set(evidence.flatMap((e: any) => [e.srcSite, e.tgtSite]));
+    for (const [site, list] of last.q.conflicts) if (used.has(site)) for (const c of list) conf.push({ site, c });
+    result.replaceChildren(legend, h('div', { class: 'matrixwrap' }, table),
+      referenceSection(evidence, { biblio, catalogOf: (p: string) => catalog.get(p), siteRoot: SITE, filename: 'cocomac_connectome_references.bib', what: 'this connectome' }),
+      conflictSection(conf, last.q.rels, { intro: 'Relations between brain maps that disagree about a site used in this connectome: chains of the same length that say both = and <, = and >, or < and >. A correction or a missing relation in cocomac-data resolves them.', filename: 'cocomac_connectome_conflicts.tsv' }));
+  }
+
+  // the evidence of one cell, in a box next to it
+  const cellBox = document.body.appendChild(h('div', { id: 'cellbox', hidden: true }));
+  function showCell(s: string, t: string, ev: MouseEvent) {
+    const evid = last.res.cells.get(`${s}\u0000${t}`) || [], st = last.strengths.get(`${s}\u0000${t}`);
+    const rows = [...evid].sort((a: any, b: any) => a.absent - b.absent || (b.inj.Year || 0) - (a.inj.Year || 0));
+    const D: Record<string, string> = { '0': 'absent', '1': 'sparse', '2': 'moderate', '3': 'dense', X: 'present' };
+    const ap = (x: string) => `${SITE}services/axonal_projections/?site=${encodeURIComponent(x)}`;
+    cellBox.replaceChildren(
+      h('button', { type: 'button', class: 'close', onclick: () => { cellBox.hidden = true; } }, '✕'),
+      h('h4', {}, `${regionName(s)} → ${regionName(t)}`),
+      h('p', {}, `maximum ${st.max} · best estimate ${st.best} · ${st.extended} · ${st.papers} paper${st.papers === 1 ? '' : 's'}`),
+      h('p', { class: 'hint' }, 'All connections of ', h('a', { href: ap(s), target: '_blank' }, regionName(s)), ' or ', h('a', { href: ap(t), target: '_blank' }, regionName(t)), ' in Axonal projections.'),
+      h('div', { class: 'cellscroll' }, h('table', { class: 'result evidence' },
+        h('tr', {}, ...['paper', 'injection', 'tracer', 'injection site', 'labelled site', 'strength', 'extent', 'layers', 'notes'].map((x) => h('th', {}, x))),
+        ...rows.map((e: any) => {
+          const inj = e.label[1] === 'T' ? e.src : e.tgt, lab = e.label[1] === 'T' ? e.tgt : e.src;
+          return h('tr', { class: e.absent ? 'absent' : '' },
+            h('td', {}, `${e.inj.Paper}${e.inj.Year ? ' (' + e.inj.Year + ')' : ''}`), h('td', {}, e.inj.Case || e.iid),
+            h('td', {}, `${e.inj.Tracer || ''} (${e.label[1] === 'T' ? 'antero' : 'retro'})`),
+            h('td', { 'data-tip': siteTip(e.inj.BrainSite, inj) }, e.inj.BrainSite), h('td', { 'data-tip': siteTip(e.label[3], lab) }, e.label[3]),
+            h('td', {}, e.absent ? 'absent' : D[String(e.label[4])] || String(e.label[4] ?? '')), h('td', {}, e.label[5] || ''), h('td', {}, e.label[6] || ''),
+            h('td', {}, [e.large ? 'large injection' : null, e.label[2] === 'C' ? 'contralateral' : null, e.inj.SameAs ? `= ${e.inj.SameAs}` : null].filter(Boolean).join('; ')));
+        }))));
+    cellBox.hidden = false;
+    const w = Math.min(cellBox.offsetWidth, innerWidth - 16), hh = cellBox.offsetHeight;
+    cellBox.style.left = `${Math.max(8, Math.min(ev.clientX + 10, innerWidth - w - 8))}px`;
+    cellBox.style.top = `${Math.max(8, Math.min(ev.clientY + 10, innerHeight - hh - 8))}px`;
+  }
+  // how a reported site was placed in its region: the chain of relations, then the atlas's own hierarchy or grouping
+  const siteTip = (site: string, p: any) => {
+    const info = siteInfo.get(site), head = `${site}${info && info.FullName ? ': ' + info.FullName : ''}`;
+    if (!p || !p.paths) return head;
+    const pth = p.paths[p.region] || {}, member = pth.member || pth.via || p.region;
+    return [head, `${site} ${p.code === 'I' ? '=' : '<'} ${regionName(p.region)} (${p.atlas})`, ...chainLines(last.q.rels, pth.chain || []),
+      pth.via && pth.via !== member ? `${pth.via} lies inside ${member}` : '',
+      member !== p.region ? `${member} ${last.q && p.atlas.startsWith('PHT00-5') ? 'is grouped in' : 'lies inside'} ${regionName(p.region)}  (${p.atlas} hierarchy)` : ''].filter(Boolean).join('\n');
+  };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cellBox.hidden = true; });
+
+  (document.getElementById('measure') as HTMLSelectElement).addEventListener('change', () => last && render());
+  document.getElementById('gorefs')!.addEventListener('click', () => document.getElementById('references')?.scrollIntoView({ behavior: 'smooth' }));
+  document.getElementById('goconf')!.addEventListener('click', () => document.getElementById('conflicts')?.scrollIntoView({ behavior: 'smooth' }));
+  document.getElementById('dlcsv')!.addEventListener('click', () => {
+    if (!last) return;
+    const how = (document.getElementById('measure') as HTMLSelectElement).value.split(':')[1];
+    const q = (x: string) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
+    const lines = [['source \\ target', ...last.tgts].map(q).join(','),
+      ...last.srcs.map((s: string) => [s, ...last.tgts.map((t: string) => cellValue(last.strengths.get(`${s}\u0000${t}`), how))].map(q).join(','))];
+    download(lines.join('\n') + '\n', `cocomac_connectome_${how}.csv`, 'text/csv');
+  });
+  document.getElementById('dljson')!.addEventListener('click', () => {
+    if (!last) return;
+    const cells = [...last.res.cells.entries()].map(([k, ev]: any) => {
+      const [s, t] = k.split('\u0000'), st = last.strengths.get(k);
+      return { source: s, target: t, max: st.max, best: st.best, extended: st.extended, injections: st.injections, papers: st.papers,
+        evidence: ev.map((e: any) => ({ injection: e.iid, same_as: e.inj.SameAs || null, paper: e.inj.Paper, tracer: e.inj.Tracer, tracing: e.label[1] === 'T' ? 'anterograde' : 'retrograde',
+          injection_site: e.inj.BrainSite, labelled_site: e.label[3], density: e.label[4], extent: e.label[5], laminae: e.label[6] ?? null, hemisphere: e.label[2], large: e.large })) };
+    });
+    download(JSON.stringify({ settings: Object.fromEntries(toUrl()), sources: last.srcs, targets: last.tgts,
+      tested: { efferents: Object.fromEntries(last.srcs.map((s: string) => [s, (last.res.testedOut.get(s) || new Set()).size])),
+                afferents: Object.fromEntries(last.tgts.map((t: string) => [t, (last.res.testedIn.get(t) || new Set()).size])) },
+      cells }, null, 1), 'cocomac_connectome.json', 'application/json');
+  });
+  form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
+  installTips(result);
+  installTips(document.getElementById('cellbox')!);
+  init().catch((e) => setStatus(`Could not load the data: ${e.message || e}`, true));
+</script>
+
+<style is:global>
+.pick select { margin-right: 0.3em; }
+details.regions summary { cursor: pointer; color: #335; font-size: 90%; }
+.rgroup { margin: 0.4em 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 0.3em; max-height: 16em; overflow: auto; }
+.chip { border: 1px solid #ccd; border-radius: 9px; padding: 0 0.4em; font-size: 82%; background: #f7f7fb; white-space: nowrap; }
+.chip .lv { color: #99a; font-size: 80%; margin-left: 0.2em; }
+.chip button, button.mini { all: unset; cursor: pointer; padding: 0 0.15em; color: #557; }
+.chip button:hover { color: #000; }
+button.mini { font-size: 85%; text-decoration: underline; margin-left: 0.6em; }
+.legend i { display: inline-block; width: 1em; height: 1em; vertical-align: middle; border: 1px solid #aaa; }
+.matrixwrap { overflow: auto; max-height: 80vh; border: 1px solid #ddd; }
+table.matrix { border-collapse: collapse; font-size: 11px; }
+table.matrix th, table.matrix td { border: 1px solid #eee; padding: 0; }
+table.matrix th.col { position: sticky; top: 0; background: #fafafa; z-index: 2; vertical-align: bottom; }
+table.matrix th.col span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; padding: 3px 0; display: inline-block; }
+table.matrix th.row { position: sticky; left: 0; background: #fafafa; z-index: 1; text-align: left; white-space: nowrap; padding: 0 4px; font-weight: normal; }
+table.matrix th.row .n { color: #99a; margin-left: 0.4em; font-size: 90%; }
+table.matrix th.corner { position: sticky; top: 0; left: 0; z-index: 3; background: #fafafa; }
+table.matrix.heat td { width: 12px; min-width: 12px; height: 12px; }
+table.matrix.text td { padding: 0 3px; text-align: center; white-space: nowrap; }
+table.matrix td.has { cursor: pointer; }
+table.matrix td.has:hover { outline: 2px solid #333; }
+#cellbox { position: fixed; z-index: 90; background: #fff; border: 1px solid #aab; border-radius: 4px; box-shadow: 0 3px 12px rgba(0,0,0,0.25);
+  padding: 0.5em 0.8em; max-width: min(60em, 95vw); font-size: 90%; }
+#cellbox[hidden] { display: none; }
+#cellbox h4 { margin: 0.2em 0 0.3em; }
+#cellbox .close { float: right; border: 0; background: none; cursor: pointer; font-size: 120%; }
+#cellbox .cellscroll { max-height: 50vh; overflow: auto; }
+#cellbox table.evidence td { text-align: left; }
+#cellbox table.evidence tr.absent td { color: #999; }
+</style>

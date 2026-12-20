@@ -67,22 +67,13 @@ import F99Styles from '../../components/F99Styles.astro';
   import { createQrt, chainLines } from '../../lib/qrt.js';
   import { buildMarkers } from '../../lib/observer.js';
   import { download } from '../../lib/f99-client.js';
+  import { h, dataSource, installTips, referenceSection, conflictSection } from '../../lib/ui.js';
 
-  const DATA = (() => { const d = new URLSearchParams(location.search).get('data');
-    return d ? (d.endsWith('/') ? d : d + '/') : 'https://rbakker.github.io/cocomac-data/'; })();
-  const Q = DATA + 'build/connectivity/';
-  const cache = new Map();
-  const getJson = (url) => { if (!cache.has(url)) cache.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); })); return cache.get(url); };
+  const { DATA, Q, getJson } = dataSource();
 
   const form = document.getElementById('apform') as HTMLFormElement;
   const status = document.getElementById('status')!, result = document.getElementById('result')!, actions = document.getElementById('actions')!;
   const setStatus = (m: string, err = false) => { status.textContent = m; status.classList.toggle('error', err); };
-  const h = (tag: string, attrs: Record<string, any> = {}, ...kids: any[]) => {
-    const e = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); }
-    for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
-    return e;
-  };
 
   let sites: any[] = [], siteInfo = new Map<string, any>(), atlases: any, conn: any, relations: any[], last: any = null, rels: any[] = [];
   let biblio: any = null, catalogOf = (p: string): any => null;
@@ -189,7 +180,10 @@ import F99Styles from '../../components/F99Styles.astro';
       `As labelled site: ${use.labelledSites} label${use.labelledSites === 1 ? '' : 's'} in ${use.labelPapers} paper${use.labelPapers === 1 ? '' : 's'}.`);
     result.replaceChildren(head, legend, usageP, dataSites,
       section('Incoming projections', 'in', groups.in, x), section('Outgoing projections', 'out', groups.out, x),
-      referenceSection(x, ev), conflictSection(x, q.conflicts.get(x) || []));
+      referenceSection(ev, { biblio, catalogOf, siteRoot: SITE, filename: `cocomac_${x}_references.bib` }),
+      conflictSection((q.conflicts.get(x) || []).map((c: any) => ({ site: x, c })), rels, {
+        intro: `Relations between brain maps that disagree about ${x}: chains of the same length that say both = and <, = and >, or < and >. A correction or a missing relation in cocomac-data resolves them.`,
+        filename: `cocomac_${x}_conflicts.tsv` }));
   }
 
   function section(title: string, dir: string, groups: any[], x: string) {
@@ -197,75 +191,6 @@ import F99Styles from '../../components/F99Styles.astro';
     return h('div', { class: 'apsection' }, h('h3', {}, `${title}: ${present} region${present === 1 ? '' : 's'}`,
       groups.length > present ? h('span', { class: 'hint' }, `  (and ${groups.length - present} with absent connections only)`) : null),
       groups.length ? groups.map((g) => groupView(g, dir, x)) : h('p', { class: 'hint' }, 'No evidence.'));
-  }
-
-  // The studies behind the result as BibTeX, the most important first: by the injections with labels found, then all
-  // injections, then the pieces of evidence. CoCoMac itself comes first (see the citation policy).
-  const COCOMAC_BIB = { type: 'article', authors: ['Bakker, R', 'Wachtler, T', 'Diesmann, M'], year: 2012,
-    title: 'CoCoMac 2.0 and the future of tract-tracing databases', journal: 'Front. Neuroinform.', volume: '6', pages: '30', doi: '10.3389/fninf.2012.00030' };
-  function bibtex(key: string, b: any, comment: string) {
-    const f: [string, any][] = [['author', (b.authors || []).join(' and ')], ['title', b.title && `{${b.title}}`], ['journal', b.journal],
-      ['booktitle', b.booktitle], ['editor', b.editors && String(b.editors).split(/\s*,\s*/).join(' and ')], ['year', b.year],
-      ['volume', b.volume], ['number', b.number], ['pages', b.pages && String(b.pages).replace(/-+/, '--')], ['publisher', b.publisher],
-      ['address', b.address], ['isbn', b.isbn], ['pmid', b.pmid], ['doi', b.doi]];
-    const lines = f.filter(([, v]) => v !== undefined && v !== null && v !== '');
-    const node = h('div', { class: 'bibentry' }, h('span', { class: 'hint' }, `% ${comment}\n`), `@${b.type || 'misc'}{${key},\n`,
-      ...lines.flatMap(([k, v], i) => [`  ${k} = {`, k === 'doi' ? h('a', { href: `https://doi.org/${v}` }, String(v)) : String(v), `}${i < lines.length - 1 ? ',' : ''}\n`]), '}\n');
-    return node;
-  }
-  function referenceSection(x: string, ev: any[]) {
-    const per = new Map<string, { found: Set<string>, all: Set<string>, pieces: number }>();
-    for (const e of ev) {
-      const p = e.inj.Paper; if (!per.has(p)) per.set(p, { found: new Set(), all: new Set(), pieces: 0 });
-      const c = per.get(p)!; c.all.add(e.iid); if (!e.absent) c.found.add(e.iid); c.pieces++;
-    }
-    const order = [...per.entries()].sort(([a, x1], [b, y1]) => y1.found.size - x1.found.size || y1.all.size - x1.all.size || y1.pieces - x1.pieces || a.localeCompare(b));
-    const n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
-    const entries = [bibtex('Bakker2012CoCoMac', COCOMAC_BIB, 'CoCoMac (see the citation policy)'),
-      ...order.map(([p, c]) => {
-        const b = biblio[p] || (() => { const s = catalogOf(p); return { type: 'misc', authors: s && s.Authors ? [s.Authors] : [], title: s && s.Title, year: s && s.Year }; })();
-        const absentOnly = c.all.size - c.found.size;
-        return bibtex(p, b, `${n(c.found.size, 'injection')} with labels found${absentOnly ? `, ${absentOnly} with absent labels only` : ''}; ${n(c.pieces, 'piece')} of evidence`);
-      })];
-    const pre = h('pre', { class: 'bib' }, ...entries);
-    const copy = h('button', { type: 'button' }, 'Copy BibTeX'), dl = h('button', { type: 'button' }, 'Download .bib');
-    copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(pre.textContent || ''); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Copy failed'; } });
-    dl.addEventListener('click', () => {
-      const a = h('a', { href: URL.createObjectURL(new Blob([pre.textContent || ''], { type: 'application/x-bibtex' })), download: `cocomac_${x}_references.bib` });
-      document.body.appendChild(a); a.click(); a.remove();
-    });
-    return h('div', { class: 'apsection', id: 'references' },
-      h('h3', {}, `References: ${per.size} stud${per.size === 1 ? 'y' : 'ies'}`),
-      h('p', { class: 'hint' }, 'The studies behind this result, the most important first (by the number of injections with labels found), after CoCoMac itself. Please cite them as the ',
-        h('a', { href: SITE + 'main/citation_policy/' }, 'citation policy'), ' asks.'),
-      h('p', {}, copy, ' ', dl), pre);
-  }
-
-  // The places where the relations disagree about the chosen site, with the chains, for the curators
-  const WORD: Record<string, string> = { I: 'is identical to', S: 'lies inside', L: 'contains' };
-  function conflictSection(x: string, conf: any[]) {
-    const chainList = (head: string, chain: number[]) => h('div', { class: 'cchain' }, h('div', {}, head), ...chainLines(rels, chain).map((l) => h('div', { class: 'rel' }, l)));
-    const steps = (n: number) => `${n} step${n === 1 ? '' : 's'}`;
-    const items = [...conf].sort((a, b) => (a.kind > b.kind ? 1 : a.kind < b.kind ? -1 : 0) || a.steps - b.steps || a.other.localeCompare(b.other)).map((c) => {
-      if (c.kind === 'contradiction')
-        return h('details', { class: 'conflict' },
-          h('summary', {}, h('b', {}, c.other), ` — chains of ${steps(c.steps)} disagree: ${x} ${c.codes.map((k: string) => WORD[k] || k).join(' / ')} ${c.other}`),
-          ...c.codes.map((k: string, i: number) => chainList(`${x} ${WORD[k] || k} ${c.other}:`, c.chains[i])),
-          h('p', { class: 'hint' }, 'Neither relation is used for this site.'));
-      const why = c.reason === 'closer' ? `${x} is identical to ${c.against.join(', ')} of the same map in fewer steps`
-                : c.reason === 'tie' ? `${x} is also identical to ${c.against.join(', ')} of the same map, in as many steps`
-                : `a shorter chain relates ${x} to ${c.against[0]} of the same map, which ${c.other} is not related to`;
-      return h('details', { class: 'conflict' },
-        h('summary', {}, h('b', {}, c.other), ` — identity dropped (${steps(c.steps)}): ${why}`),
-        chainList(`${x} is identical to ${c.other}:`, c.chains[0]),
-        c.againstChain ? chainList(`${x} ${WORD[c.againstCode] || 'is related to'} ${c.against[0]}:`, c.againstChain) : null);
-    });
-    return h('div', { class: 'apsection' },
-      h('h3', {}, `Conflicts to curate: ${conf.length}`),
-      h('p', { class: 'hint' }, conf.length
-        ? `Relations between brain maps that disagree about ${x} (within the chosen number of steps). They are left out of the matching above; a correction or a missing relation in cocomac-data resolves them.`
-        : `The relations agree about ${x} (within the chosen number of steps).`),
-      ...items);
   }
 
   // "8 papers, 6 dense, 2 unspecified strength, 1 with laminar data" (counts of independent injections)
@@ -353,22 +278,7 @@ import F99Styles from '../../components/F99Styles.astro';
     download([cols.join('\t'), ...rows.map((r: any) => cols.map((c) => String(r[c]).replace(/[\t\n]/g, ' ')).join('\t'))].join('\n') + '\n', `cocomac_connections_${last.x}.tsv`, 'text/tab-separated-values');
   });
   form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
-  // the yellow box: the relations behind a match, for any element with data-tip (hover, or tap on touch screens)
-  const tipBox = document.body.appendChild(h('div', { id: 'tipbox', hidden: true }));
-  const placeTip = (ev: MouseEvent) => {
-    const w = tipBox.offsetWidth, hgt = tipBox.offsetHeight;
-    tipBox.style.left = `${Math.max(4, Math.min(ev.clientX + 12, innerWidth - w - 8))}px`;
-    tipBox.style.top = `${ev.clientY + 16 + hgt > innerHeight ? ev.clientY - hgt - 10 : ev.clientY + 16}px`;
-  };
-  const showTip = (el: Element | null, ev: MouseEvent) => {
-    const t = el && el.getAttribute('data-tip');
-    if (!t) { tipBox.hidden = true; return; }
-    tipBox.textContent = t; tipBox.hidden = false; placeTip(ev);
-  };
-  result.addEventListener('mouseover', (ev) => showTip((ev.target as Element).closest('[data-tip]'), ev));
-  result.addEventListener('mousemove', (ev) => { if (!tipBox.hidden) placeTip(ev); });
-  result.addEventListener('mouseleave', () => { tipBox.hidden = true; });
-  result.addEventListener('click', (ev) => showTip((ev.target as Element).closest('[data-tip]'), ev));
+  installTips(result);   // the yellow box: the relations behind a match
   setStatus('Loading brain sites…');
   init().catch((e) => setStatus(`Could not load the data from ${DATA}: ${e}`, true));
 </script>
@@ -382,14 +292,4 @@ table.evidence td { text-align: left; }
 table.evidence tr.absent td { color: #999; }
 ul.cols { columns: 3 18em; font-size: 90%; }
 .hint { color: #666; font-size: 90%; }
-.tip { border-bottom: 1px dotted #888; cursor: help; }
-pre.bib { background: #f8f8f4; border: 1px solid #e4e4d8; padding: 0.6em 0.8em; font-size: 85%; max-height: 30em; overflow: auto; white-space: pre-wrap; }
-.bibentry { margin-bottom: 0.6em; }
-details.conflict { border-top: 1px solid #f0e0c0; padding: 0.25em 0; }
-details.conflict > summary { cursor: pointer; }
-.cchain { margin: 0.4em 0 0.4em 1.4em; font-size: 90%; }
-.cchain .rel { margin-left: 1.2em; color: #444; }
-#tipbox { position: fixed; z-index: 100; max-width: 48em; background: #ffffcc; border: 1px solid #c8c080; border-radius: 3px;
-  padding: 0.4em 0.6em; font-size: 85%; color: #222; white-space: pre-line; box-shadow: 0 2px 6px rgba(0,0,0,0.2); pointer-events: none; }
-#tipbox[hidden] { display: none; }
 </style>

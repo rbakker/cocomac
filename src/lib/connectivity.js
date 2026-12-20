@@ -26,6 +26,32 @@ export const isAbsent = (density, ec) => String(density) === '0' || ec === 'N';
 // the injection an injection report stands for: its first report when it has a SameAs
 export const canonical = (iid, inj) => (inj && inj.SameAs) || iid;
 
+/**
+ * The evidence rules (see the top of this file), shared by Axonal projections and Connectome construction.
+ * role: 'injection' | 'label'; code: the data site relative to the region (I, S inside, L contains);
+ * returns false when the piece of evidence says nothing about the region, else {large}: whether it counts
+ * as a large injection.
+ */
+export function counts(role, code, { absent, ec, injEC, large, opts }) {
+  if (role === 'injection') {
+    if (code === 'L') return injEC === 'C' && opts.large ? { large: true } : false;
+    return { large };
+  }
+  if (code === 'I' || (code === 'S' && !absent) || (code === 'L' && (absent || ec === 'C'))) return { large };
+  return false;
+}
+/** The labels that may be used at all: anterograde (T) or retrograde (S), the hemisphere, large injections, absences. */
+export function usable(label, inj, opts) {
+  const [, ts, hemi, , density, ec] = label;
+  if (!inj || (ts !== 'T' && ts !== 'S')) return null;
+  if (hemi === 'C' && !opts.contra) return null;
+  const large = isLarge(inj);
+  if (large && !opts.large) return null;
+  const absent = isAbsent(density, ec);
+  if (absent && opts.absent === false) return null;
+  return { large, absent, ec };
+}
+
 /** D -> {code: D relative to X, steps, chain}, for every site that QRT relates to X (and X itself). */
 export function sitesForX(x, q) {
   const m = new Map([[x, { code: 'I', steps: 0, chain: [] }]]);
@@ -101,27 +127,18 @@ export const groupName = (r) => (!r ? null : r.tie ? r.tie.join(' / ') : r.regio
 export function evidenceFor(x, q, conn, opts = {}) {
   const forX = sitesForX(x, q), out = [];
   for (const label of conn.labels) {
-    const [iid, ts, hemi, lsite, density, ec] = label;
-    const inj = conn.injections[iid];
-    if (!inj || (ts !== 'T' && ts !== 'S')) continue;
-    if (hemi === 'C' && !opts.contra) continue;
-    const large = isLarge(inj);
-    if (large && !opts.large) continue;
-    const absent = isAbsent(density, ec);
-    if (absent && opts.absent === false) continue;
+    const [iid, ts, , lsite] = label;
+    const inj = conn.injections[iid], u = usable(label, inj, opts);
+    if (!u) continue;
+    const ctx = { ...u, injEC: inj.EC, opts };
     // X on the injection side
-    const mi = forX.get(inj.BrainSite);
-    if (mi && (mi.code !== 'L' || (inj.EC === 'C' && opts.large))) {
-      out.push({ dir: ts === 'T' ? 'out' : 'in', partner: lsite, absent, iid, inj, label, xSite: inj.BrainSite, xRole: 'injection',
-                 xCode: mi.code, xSteps: mi.steps, xChain: mi.chain, large: large || mi.code === 'L' });
-    }
+    const mi = forX.get(inj.BrainSite), ci = mi && counts('injection', mi.code, ctx);
+    if (ci) out.push({ dir: ts === 'T' ? 'out' : 'in', partner: lsite, absent: u.absent, iid, inj, label, xSite: inj.BrainSite, xRole: 'injection',
+                       xCode: mi.code, xSteps: mi.steps, xChain: mi.chain, large: ci.large });
     // X on the labelled side
-    const ml = forX.get(lsite);
-    if (ml) {
-      const ok = ml.code === 'I' || (ml.code === 'S' && !absent) || (ml.code === 'L' && (absent || ec === 'C'));
-      if (ok) out.push({ dir: ts === 'T' ? 'in' : 'out', partner: inj.BrainSite, absent, iid, inj, label, xSite: lsite, xRole: 'label',
-                         xCode: ml.code, xSteps: ml.steps, xChain: ml.chain, large });
-    }
+    const ml = forX.get(lsite), cl = ml && counts('label', ml.code, ctx);
+    if (cl) out.push({ dir: ts === 'T' ? 'in' : 'out', partner: inj.BrainSite, absent: u.absent, iid, inj, label, xSite: lsite, xRole: 'label',
+                       xCode: ml.code, xSteps: ml.steps, xChain: ml.chain, large: cl.large });
   }
   return out;
 }
@@ -129,6 +146,38 @@ export function evidenceFor(x, q, conn, opts = {}) {
 const DENS = { '1': 1, '2': 2, '3': 3, X: 0.5 };
 /** A laminar pattern such as "333X22" says something when it has a layer other than ? (unknown). */
 export const hasLaminae = (p) => !!p && /[^?,\s]/.test(p);
+
+/**
+ * The strength of one connection from its pieces of evidence, per independent injection (SameAs counted once):
+ * each injection's strongest label, 3 dense, 2 moderate, X present (strength not given), 1 sparse, 0 absent
+ * (only absent labels). Measures:
+ *   max:      the strongest over the injections;
+ *   best:     a robust maximum: the values from high to low, each injection weighing 1 except X, which counts as
+ *             a 2 with weight 1/4; the highest value whose share from the top exceeds 1/4 of the total weight.
+ *             3,2 -> 3; 3,2,2 -> 3; 3,2,2,2 -> 2; X,X,1 -> X; 3,0,0 -> 3; 3,0,0,0 -> 0 (absences count fully);
+ *   extended: the counts, '3×4, 2×1, X×3, 0×2'.
+ */
+export const RANK = { '3': 4, '2': 3, X: 2, '1': 1, '0': 0 };
+const code = (label) => (isAbsent(label[4], label[5]) ? '0' : RANK[String(label[4])] !== undefined ? String(label[4]) : 'X');
+export function strength(evidence) {
+  const per = new Map(), papers = new Set(), laminar = new Set();
+  for (const e of evidence) {
+    const k = canonical(e.iid, e.inj), c = code(e.label);
+    if (!per.has(k) || RANK[c] > RANK[per.get(k)]) per.set(k, c);
+    if (c !== '0') { papers.add(e.inj.Paper); if (hasLaminae(e.label[6])) laminar.add(k); }
+  }
+  const counts = { '3': 0, '2': 0, X: 0, '1': 0, '0': 0 };
+  for (const c of per.values()) counts[c]++;
+  const order = ['3', '2', 'X', '1', '0'];
+  const max = order.find((c) => counts[c]) ?? null;
+  // best estimate: X is a 2 that weighs 1/4
+  const w = { '3': counts['3'], '2': counts['2'] + counts.X / 4, '1': counts['1'], '0': counts['0'] };
+  const total = w['3'] + w['2'] + w['1'] + w['0'];
+  let best = null, cum = 0;
+  for (const v of ['3', '2', '1', '0']) { cum += w[v]; if (w[v] && cum > total / 4) { best = v === '2' && !counts['2'] ? 'X' : v; break; } }
+  const extended = order.filter((c) => counts[c]).map((c) => `${c}×${counts[c]}`).join(', ');
+  return { injections: per.size, present: per.size - counts['0'], absent: counts['0'], papers: papers.size, laminar: laminar.size, counts, max, best, extended };
+}
 
 /** Evidence grouped by direction and by the partner's region in the chosen atlases. */
 export function groupEvidence(evidence, regionOf) {

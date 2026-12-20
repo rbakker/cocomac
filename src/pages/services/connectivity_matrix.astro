@@ -142,26 +142,46 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
   const regionsOf = (sel: any) => [...(sel.cortical ? sel.cortical.regions : []), ...(sel.subcortical ? sel.subcortical.regions : [])];
 
   // the region list of one side, with split (into the next level) and merge (into the parent) for CHARM / SARM
+  // the regions of one side: for CHARM / SARM a row per region of the chosen level; >> splits a region into its
+  // parts (they stay on the row, and can be split further), << merges the row back into its region
   function showRegions(side: string) {
     const box = form.querySelector(`details.regions[data-side="${side}"]`) as HTMLDetailsElement;
     const sel = selectionOf(side), list = box.querySelector('.regionlist')!;
     const parts: any[] = [];
     for (const [g, c] of [['cortical', 'C'], ['subcortical', 'S']]) {
       const a = sel[g]; if (!a) continue;
-      const H = a.hierarchy, children = new Map<string, number>();
-      if (H) for (const p of Object.values(H.parent) as string[]) children.set(p, (children.get(p) || 0) + 1);
-      parts.push(h('div', { class: 'rgroup' }, h('b', {}, `${a.label}${H ? ` level ${el(`${side}${c}L`).value}` : ''}: ${a.regions.length} regions`),
-        ops[side + c].length ? h('button', { type: 'button', class: 'mini', onclick: () => { ops[side + c] = []; showRegions(side); } }, 'reset splits and merges') : null,
-        h('div', { class: 'chips' }, ...a.regions.map((r: string) => h('span', { class: 'chip' }, regionName(r),
-          // the level, for a region from another level than the chosen one (a split or merge)
-          H && !(H.levels[el(`${side}${c}L`).value] || []).includes(r) ? h('span', { class: 'lv', title: 'level' }, String(H.level[r])) : null,
-          H && children.get(r) ? h('button', { type: 'button', title: `split ${regionName(r)} into its parts`, onclick: () => { ops[side + c].push(`split:${r}`); showRegions(side); } }, '⊕') : null,
-          H && H.parent[r] ? h('button', { type: 'button', title: `merge into ${regionName(H.parent[r])}`, onclick: () => { ops[side + c].push(`merge:${H.parent[r]}`); showRegions(side); } }, '⊖') : null))),
+      const H = a.hierarchy, k = side + c;
+      if (!H) {
+        parts.push(h('div', { class: 'rgroup' }, h('b', {}, `${a.label}: ${a.regions.length} regions`),
+          h('div', { class: 'chips' }, ...a.regions.map((r: string) => h('span', { class: 'chip' }, regionName(r))))));
+        continue;
+      }
+      const level = el(`${side}${c}L`).value, kids = new Map<string, string[]>();
+      for (const [ch, p] of Object.entries(H.parent) as any) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(ch); }
+      const splits = new Set(ops[k].filter((o) => o.startsWith('split:')).map((o) => o.slice(6)));
+      const expand = (r: string): string[] => (splits.has(r) && (kids.get(r) || []).length ? kids.get(r)!.flatMap(expand) : [r]);
+      const under = (b: string, x: string) => { for (let y = H.parent[x]; y; y = H.parent[y]) if (y === b) return true; return false; };
+      const base = (H.levels[level] || []).filter((r: string) => !(a.left || []).includes(r));
+      const split = (r: string) => { ops[k].push(`split:${r}`); showRegions(side); };
+      const merge = (b: string) => { ops[k] = ops[k].filter((o) => { const x = o.slice(o.indexOf(':') + 1); return x !== b && !under(b, x); }); showRegions(side); };
+      const chip = (r: string, isBase: boolean) => h('span', { class: 'chip' }, regionName(r),
+        isBase ? null : h('span', { class: 'lv', title: 'level' }, String(H.level[r])),
+        (kids.get(r) || []).length ? h('button', { type: 'button', title: `split ${regionName(r)} into its parts`, onclick: () => split(r) }, '>>') : null);
+      const rows = base.map((b: string) => {
+        const ps = expand(b);
+        return h('div', { class: 'rrow' }, ...(ps.length === 1 && ps[0] === b ? [chip(b, true)] : [
+          h('span', { class: 'rbase' }, regionName(b)),
+          h('button', { type: 'button', class: 'merge', title: `merge back into ${regionName(b)}`, onclick: () => merge(b) }, '<<'),
+          ...ps.map((r) => chip(r, false))]));
+      });
+      parts.push(h('div', { class: 'rgroup' }, h('b', {}, `${a.label} level ${level}: ${a.regions.length} regions`),
+        ops[k].length ? h('button', { type: 'button', class: 'mini', onclick: () => { ops[k] = []; showRegions(side); } }, 'merge all') : null,
+        h('div', { class: 'rrows' }, ...rows),
         a.left && a.left.length ? h('div', { class: 'hint' }, `Left out: ${a.left.map(regionName).join(', ')}: not in the CHARM volume (the hippocampal formation is in SARM).`) : null));
     }
     list.replaceChildren(...(parts.length ? parts : [h('span', { class: 'hint' }, 'no atlas chosen')]));
     const n = regionsOf(sel).length;
-    box.querySelector('summary')!.textContent = `${n} regions${Object.values(ops).some((o) => o.length) ? ' (with splits or merges)' : ''}: show, split (⊕) or merge (⊖)`;
+    box.querySelector('summary')!.textContent = `${n} regions${Object.values(ops).some((o) => o.length) ? ' (some split)' : ''}: show, split (>>) or merge (<<)`;
   }
   function syncSides() {
     const same = el('same').checked;
@@ -379,9 +399,12 @@ details.regions summary { cursor: pointer; color: #335; font-size: 90%; }
 .chips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 0.3em; max-height: 16em; overflow: auto; }
 .chip { border: 1px solid #ccd; border-radius: 9px; padding: 0 0.4em; font-size: 82%; background: #f7f7fb; white-space: nowrap; }
 .chip .lv { color: #99a; font-size: 80%; margin-left: 0.2em; }
-.chip button, button.mini { all: unset; cursor: pointer; padding: 0 0.15em; color: #557; }
-.chip button:hover { color: #000; }
-button.mini { font-size: 85%; text-decoration: underline; margin-left: 0.6em; }
+.rrows { max-height: 22em; overflow: auto; border: 1px solid #e4e4ec; margin-top: 0.3em; }
+.rrow { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 1px 4px; border-bottom: 1px solid #f0f0f4; }
+.rrow .rbase { font-size: 82%; color: #557; margin-right: 0.2em; }
+#cmform .rrow button.merge { border: 1px solid #ccd; border-radius: 9px; padding: 0 0.35em; }
+#cmform .chip button, #cmform button.mini, #cmform .rrow button.merge { all: unset; cursor: pointer; padding: 0 0.2em; color: #557; font-size: 82%; line-height: 1.3; }
+#cmform .chip button:hover, #cmform button.mini { font-size: 85%; text-decoration: underline; margin-left: 0.6em; }
 .legend i { display: inline-block; width: 1em; height: 1em; vertical-align: middle; border: 1px solid #aaa; }
 .matrixwrap { overflow: auto; max-height: 80vh; border: 1px solid #ddd; }
 table.matrix { border-collapse: collapse; font-size: 11px; }

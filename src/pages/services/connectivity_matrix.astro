@@ -86,7 +86,9 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
   const status = document.getElementById('status')!, result = document.getElementById('result')!, actions = document.getElementById('actions')!;
   const setStatus = (m: string, err = false) => { status.textContent = m; status.classList.toggle('error', err); };
   const el = (n: string) => form.elements.namedItem(n) as any;
-  const LEVELLED: Record<string, string> = { CHARM: 'cortical', SARM: 'subcortical' };
+  // parcellations by level (hierarchy.json): CHARM, SARM, PHT00ctx; filled in by init()
+  const LEVELLED: Record<string, string> = {};
+  const AUTHORS: Record<string, string> = { CHARM: 'Jung et al. 2021', SARM: 'Hartig et al. 2021', PHT00ctx: 'Paxinos et al. 2000 cortex, grouped like CHARM' };
 
   let sites: any[] = [], siteInfo = new Map<string, any>(), atlases: any, hier: any, conn: any, relations: any, biblio: any = {}, catalog = new Map<string, any>();
   let last: any = null;
@@ -112,14 +114,16 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
   // ---- the choice of regions ---------------------------------------------------------------------------
   function fillAtlases(sel: HTMLSelectElement, group: string) {
     const opts = [h('option', { value: '' }, '(none)')];
-    const lv = group === 'cortical' ? 'CHARM' : 'SARM';
-    opts.push(h('option', { value: lv }, `${lv} (${group === 'cortical' ? 'Jung et al. 2021' : 'Hartig et al. 2021'}), by level`));
-    for (const [k, v] of Object.entries(atlases[group]) as any) if (!/^(CHARM|SARM)-\d$/.test(k)) opts.push(h('option', { value: k }, `${k}: ${v.label}`));
+    const byLevel = Object.keys(LEVELLED).filter((n) => LEVELLED[n] === group);
+    for (const n of byLevel) opts.push(h('option', { value: n }, `${n} (${AUTHORS[n] || ''}), by level`));
+    for (const [k, v] of Object.entries(atlases[group]) as any) if (!byLevel.some((n) => k.startsWith(n + '-') && /-\d$/.test(k))) opts.push(h('option', { value: k }, `${k}: ${v.label}`));
     sel.replaceChildren(...opts);
   }
-  function fillLevels(sel: HTMLSelectElement) {
-    sel.replaceChildren(...['1', '2', '3', '4', '5', '6'].map((n) => h('option', { value: n }, `level ${n}`)));
-    sel.value = '5';
+  // the levels of the chosen parcellation (CHARM, SARM: 1-6; PHT00ctx: 5 and 6), keeping the level when it can
+  function fillLevels(sel: HTMLSelectElement, key: string) {
+    const levels = key && hier[key] ? Object.keys(hier[key].levels) : [], keep = sel.value;
+    sel.replaceChildren(...levels.map((n) => h('option', { value: n }, `level ${n}`)));
+    sel.value = levels.includes(keep) ? keep : levels.includes('5') ? '5' : levels[levels.length - 1] || '';
   }
   /** The selection of one side: {cortical, subcortical}, each {key, label, sites|hierarchy+regions, groupOf}. */
   function selectionOf(side: string) {
@@ -208,9 +212,9 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
     const q = new URLSearchParams(location.search);
     for (const s of ['src', 'tgt']) for (const c of ['C', 'S']) {
       const v = q.get(`${s}${c}`); if (!v) continue;
-      const m = v.match(/^(CHARM|SARM)-(\d)$/);
-      el(`${s}${c}`).value = m ? m[1] : v === 'none' ? '' : v;
-      if (m) el(`${s}${c}L`).value = m[2];
+      const m = v.match(/^(.+)-(\d)$/), lv = m && LEVELLED[m[1]] ? m : null;
+      el(`${s}${c}`).value = lv ? lv[1] : v === 'none' ? '' : v;
+      if (lv) { fillLevels(el(`${s}${c}L`), lv[1]); el(`${s}${c}L`).value = lv[2]; }
       if (q.get(`${s}${c}ops`)) ops[s + c] = q.get(`${s}${c}ops`)!.split(',');
     }
     if (q.has('steps')) el('steps').value = q.get('steps');
@@ -228,12 +232,16 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
     computeNotInVolume();
     catalog = new Map(cat.map((p: any) => [p.TextID, p]));
     // default: CHARM level 5, no subcortical atlas
+    for (const n of Object.keys(hier)) {
+      const g = ['cortical', 'subcortical'].find((x) => Object.keys(atlases[x]).some((k) => k.startsWith(n + '-')));
+      if (g) LEVELLED[n] = g;
+    }
     for (const s of ['src', 'tgt']) for (const [c, g, def] of [['C', 'cortical', 'CHARM'], ['S', 'subcortical', '']]) {
-      fillAtlases(el(`${s}${c}`), g); el(`${s}${c}`).value = def; fillLevels(el(`${s}${c}L`));
+      fillAtlases(el(`${s}${c}`), g); el(`${s}${c}`).value = def; fillLevels(el(`${s}${c}L`), def);
     }
     const go = fromUrl();
     for (const s of ['src', 'tgt']) for (const c of ['C', 'S']) {
-      el(`${s}${c}`).addEventListener('change', () => { ops[s + c] = []; syncSides(); });
+      el(`${s}${c}`).addEventListener('change', () => { ops[s + c] = []; fillLevels(el(`${s}${c}L`), el(`${s}${c}`).value); syncSides(); });
       el(`${s}${c}L`).addEventListener('change', () => { ops[s + c] = []; syncSides(); });
     }
     el('same').addEventListener('change', syncSides);

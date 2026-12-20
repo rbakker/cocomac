@@ -5,7 +5,7 @@
 // atlas's hierarchy to a chosen region. Pure functions: no DOM, no fetching.
 //
 // An atlas selection: {key, sites} for an atlas without levels (PHT00, PHT00-5 with groupOf, M132, FV91, RM),
-// or {key: 'CHARM'|'SARM', hierarchy: {levels, parent, level}, level, ops} for CHARM and SARM: the regions of one
+// or {key: 'CHARM'|'SARM'|'PHT00ctx', hierarchy: {levels, parent, level}, regions} for a parcellation by level: the regions of one
 // level, then ops in order: 'split:<site>' (the site becomes its children) and 'merge:<site>' (the site's
 // descendants in the selection become the site).
 
@@ -50,10 +50,21 @@ export function createPlacer(q, sel, siteInfo) {
   const atl = ['cortical', 'subcortical'].filter((g) => sel[g]).map((g) => {
     const a = sel[g];
     if (!a.hierarchy) return { g, key: a.key, place: (s) => atlasRegion(q, s, a) };
-    // CHARM / SARM: the most specific site of the atlas map (any level), then up its parents to a chosen region
-    const all = Object.keys(a.hierarchy.level), allSet = new Set(all), chosen = new Set(a.regions);
+    // by level (CHARM, SARM, PHT00ctx): the most specific site of the parcellation's map(s), then up its parents to a
+    // chosen region. PHT00ctx has two maps (level 5: PHT00ctx, level 6: PHT00 sites): the finest level's map first.
+    const chosen = new Set(a.regions), byMap = new Map();
+    for (const [x, n] of Object.entries(a.hierarchy.level)) {
+      const m = (siteInfo.get(x) || {}).map || x.slice(0, x.indexOf('-'));
+      if (!byMap.has(m)) byMap.set(m, { sites: [], level: 0 });
+      const e = byMap.get(m); e.sites.push(x); e.level = Math.max(e.level, n);
+    }
+    const maps = [...byMap.values()].sort((x, y) => y.level - x.level).map((e) => ({ sites: e.sites, set: new Set(e.sites) }));
     return { g, key: a.label || a.key, place: (s) => {
-      const r = q.regionIn(s, all, allSet);
+      for (const m of maps) { const r = placeIn(s, m); if (r) return r; }
+      return null;
+    } };
+    function placeIn(s, m) {
+      const r = q.regionIn(s, m.sites, m.set);
       if (!r) return null;
       const lift = (x) => { for (let y = x; y; y = a.hierarchy.parent[y]) if (chosen.has(y)) return y; return null; };
       const found = new Map();
@@ -64,7 +75,7 @@ export function createPlacer(q, sel, siteInfo) {
       const names = [...found.keys()].sort();
       const code = names.length === 1 && found.get(names[0]) === names[0] ? r.code : 'S';
       return names.length === 1 ? { region: names[0], code, steps: r.steps, paths } : { tie: names, code: 'S', steps: r.steps, paths };
-    } };
+    }
   });
   const cache = new Map();
   return (site) => {

@@ -90,6 +90,22 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
 
   let sites: any[] = [], siteInfo = new Map<string, any>(), atlases: any, hier: any, conn: any, relations: any, biblio: any = {}, catalog = new Map<string, any>();
   let last: any = null;
+  // CHARM regions without voxels in the CHARM volume (CHARM_level5.csv: the hippocampal formation, which SARM covers):
+  // left out of a CHARM selection at every level, so hippocampal sites are placed in SARM. Also their parts, and a
+  // region made of them only (HiF).
+  let notInVolume = new Set<string>();
+  function computeNotInVolume() {
+    const H = hier.CHARM, kids = new Map<string, string[]>();
+    for (const [c, p] of Object.entries(H.parent) as any) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(c); }
+    const out = new Set<string>(atlases.cortical['CHARM-5'].not_in_volume || []);
+    const down = (x: string) => { for (const c of kids.get(x) || []) { out.add(c); down(c); } };
+    for (const x of [...out]) down(x);
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [p, cs] of kids) if (!out.has(p) && cs.every((c) => out.has(c))) { out.add(p); changed = true; }
+    }
+    notInVolume = out;
+  }
   const ops: Record<string, string[]> = { srcC: [], srcS: [], tgtC: [], tgtS: [] };   // split / merge per atlas choice
   const regionName = (r: string) => (r.startsWith('P5_') ? r.slice(3) : r.slice(r.indexOf('-') + 1));
 
@@ -113,7 +129,9 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
       if (!key) continue;
       if (LEVELLED[key]) {
         const level = el(`${side}${c}L`).value, H = hier[key];
-        out[g] = { key: `${key}-${level}${ops[side + c].length ? '*' : ''}`, label: key, hierarchy: H, regions: levelRegions(H, level, ops[side + c]) };
+        const all = levelRegions(H, level, ops[side + c]);
+        const left = key === 'CHARM' ? all.filter((r) => notInVolume.has(r)) : [];
+        out[g] = { key: `${key}-${level}${ops[side + c].length ? '*' : ''}`, label: key, hierarchy: H, regions: all.filter((r) => !left.includes(r)), left };
       } else {
         const a = atlases[g][key];
         out[g] = { key, label: key, sites: a.sites, regions: a.group_of ? [...new Set(Object.values(a.group_of))] : a.sites, groupOf: a.group_of };
@@ -138,7 +156,8 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
           // the level, for a region from another level than the chosen one (a split or merge)
           H && !(H.levels[el(`${side}${c}L`).value] || []).includes(r) ? h('span', { class: 'lv', title: 'level' }, String(H.level[r])) : null,
           H && children.get(r) ? h('button', { type: 'button', title: `split ${regionName(r)} into its parts`, onclick: () => { ops[side + c].push(`split:${r}`); showRegions(side); } }, '⊕') : null,
-          H && H.parent[r] ? h('button', { type: 'button', title: `merge into ${regionName(H.parent[r])}`, onclick: () => { ops[side + c].push(`merge:${H.parent[r]}`); showRegions(side); } }, '⊖') : null)))));
+          H && H.parent[r] ? h('button', { type: 'button', title: `merge into ${regionName(H.parent[r])}`, onclick: () => { ops[side + c].push(`merge:${H.parent[r]}`); showRegions(side); } }, '⊖') : null))),
+        a.left && a.left.length ? h('div', { class: 'hint' }, `Left out: ${a.left.map(regionName).join(', ')}: not in the CHARM volume (the hippocampal formation is in SARM).`) : null));
     }
     list.replaceChildren(...(parts.length ? parts : [h('span', { class: 'hint' }, 'no atlas chosen')]));
     const n = regionsOf(sel).length;
@@ -186,6 +205,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
     [sites, atlases, hier, cat] = await Promise.all([getJson(DATA + 'build/cocomac-db/brainsites.json'), getJson(Q + 'atlases.json'),
       getJson(Q + 'hierarchy.json'), getJson(DATA + 'build/catalog.json').catch(() => [])]);
     siteInfo = new Map(sites.map((s) => [s.BrainSite, s]));
+    computeNotInVolume();
     catalog = new Map(cat.map((p: any) => [p.TextID, p]));
     for (const s of ['src', 'tgt']) for (const [c, g, def] of [['C', 'cortical', 'CHARM'], ['S', 'subcortical', 'SARM']]) {
       fillAtlases(el(`${s}${c}`), g); el(`${s}${c}`).value = def; fillLevels(el(`${s}${c}L`));

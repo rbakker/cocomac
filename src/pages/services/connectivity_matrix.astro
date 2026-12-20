@@ -227,7 +227,8 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
     siteInfo = new Map(sites.map((s) => [s.BrainSite, s]));
     computeNotInVolume();
     catalog = new Map(cat.map((p: any) => [p.TextID, p]));
-    for (const s of ['src', 'tgt']) for (const [c, g, def] of [['C', 'cortical', 'CHARM'], ['S', 'subcortical', 'SARM']]) {
+    // default: CHARM level 5, no subcortical atlas
+    for (const s of ['src', 'tgt']) for (const [c, g, def] of [['C', 'cortical', 'CHARM'], ['S', 'subcortical', '']]) {
       fillAtlases(el(`${s}${c}`), g); el(`${s}${c}`).value = def; fillLevels(el(`${s}${c}L`));
     }
     const go = fromUrl();
@@ -320,7 +321,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
     for (const [site, list] of last.q.conflicts) if (used.has(site)) for (const c of list) conf.push({ site, c });
     result.replaceChildren(legend, h('div', { class: 'matrixwrap' }, table),
       referenceSection(evidence, { biblio, catalogOf: (p: string) => catalog.get(p), siteRoot: SITE, filename: 'cocomac_connectome_references.bib', what: 'this connectome' }),
-      conflictSection(conf, last.q.rels, { intro: 'Relations between brain maps that disagree about a site used in this connectome: chains of the same length that say both = and <, = and >, or < and >. A correction or a missing relation in cocomac-data resolves them.', filename: 'cocomac_connectome_conflicts.tsv' }));
+      conflictSection(conf, last.q.rels, { intro: 'Relations between brain maps that disagree about a site used in this connectome: chains of the same length that say both = and <, = and >, or < and >. Each conflict lists both chains; a wrong relation in one of them can be fixed with a correction in cocomac-data.', filename: 'cocomac_connectome_conflicts.tsv' }));
   }
 
   // the evidence of one cell, in a box next to it

@@ -182,7 +182,7 @@ import F99Styles from '../../components/F99Styles.astro';
       section('Incoming projections', 'in', groups.in, x), section('Outgoing projections', 'out', groups.out, x),
       referenceSection(ev, { biblio, catalogOf, siteRoot: SITE, filename: `cocomac_${x}_references.bib` }),
       conflictSection((q.conflicts.get(x) || []).map((c: any) => ({ site: x, c })), rels, {
-        intro: `Relations between brain maps that disagree about ${x}: chains of the same length that say both = and <, = and >, or < and >. A correction or a missing relation in cocomac-data resolves them.`,
+        intro: `Relations between brain maps that disagree about ${x}: chains of the same length that say both = and <, = and >, or < and >. Each conflict lists both chains; a wrong relation in one of them can be fixed with a correction in cocomac-data.`,
         filename: `cocomac_${x}_conflicts.tsv` }));
   }
 

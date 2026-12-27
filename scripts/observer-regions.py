@@ -4,7 +4,7 @@
 The Axonal projections page builds a marker file (<site>.markers.json) for tractogram.observer from it: one point
 per region, placed in that region of a label volume of the package (the observer puts it at the region's deepest
 point), and links between them. This file tells the page, per atlas of the page (CHARM-5, CHARM-6, SARM-5, SARM-6,
-PHT00ctx-5, PHT00ctx-6, PHT00, M132, FV91), which regions of which label volume each CoCoMac region covers, and gives the rows of
+PHT00ctx-5, PHT00ctx-6, PHT00sub, M132, FV91), which regions of which label volume each CoCoMac region covers, and gives the rows of
 those region tables (index, acr, parent, name, color) so the page can copy what it needs into the marker file.
 
     python scripts/observer-regions.py <datapackage.json of the package> <cocomac-data clone> <atlases.json> [out]
@@ -69,7 +69,7 @@ def pht00(site):
 
 ATLASES = [("CHARM-5", "cortical", "charm-sarm", charm_sarm), ("CHARM-6", "cortical", "charm-sarm", charm_sarm),
            ("SARM-5", "subcortical", "charm-sarm", charm_sarm), ("SARM-6", "subcortical", "charm-sarm", charm_sarm),
-           ("PHT00", "subcortical", "pht00", pht00), ("PHT00ctx-6", "cortical", "pht00", pht00),
+           ("PHT00sub", "subcortical", "pht00", pht00), ("PHT00ctx-6", "cortical", "pht00", pht00),
            ("M132", "cortical", "m132", lambda s: by_name(s, "m132")),
            ("FV91", "cortical", "fv91", lambda s: by_name(s, "fv91"))]
 atlases, report = {}, []

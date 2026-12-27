@@ -42,6 +42,7 @@ import F99Styles from '../../components/F99Styles.astro';
 </FancyLayout>
 
 <script>
+  import { atlasLabel } from '../../lib/ui.js';
   import { createQrt } from '../../lib/qrt.js';
   import { coverage } from '../../lib/connectivity.js';
   import { download } from '../../lib/f99-client.js';
@@ -69,7 +70,7 @@ import F99Styles from '../../components/F99Styles.astro';
     [sites, atlases] = await Promise.all([getJson(DATA + 'build/cocomac-db/brainsites.json'), getJson(C + 'atlases.json')]);
     const sel = form.elements.namedItem('atlas') as HTMLSelectElement;
     sel.replaceChildren(...['cortical', 'subcortical'].map((g) => h('optgroup', { label: g },
-      ...Object.entries(atlases[g]).map(([k, v]: any) => h('option', { value: `${g}:${k}` }, `${k}: ${v.label}`)))));
+      ...Object.entries(atlases[g]).map(([k, v]: any) => h('option', { value: `${g}:${k}` }, atlasLabel(k, v.label))))));
     const q = new URLSearchParams(location.search);
     sel.value = q.get('atlas') || 'cortical:CHARM-5';
     if (q.has('steps')) (form.elements.namedItem('steps') as HTMLSelectElement).value = q.get('steps')!;

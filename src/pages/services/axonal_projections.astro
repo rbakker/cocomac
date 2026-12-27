@@ -67,7 +67,7 @@ import F99Styles from '../../components/F99Styles.astro';
   import { createQrt, chainLines } from '../../lib/qrt.js';
   import { buildMarkers } from '../../lib/observer.js';
   import { download } from '../../lib/f99-client.js';
-  import { h, dataSource, installTips, referenceSection, conflictSection, dataVersion, versionTag, versionText, provenance } from '../../lib/ui.js';
+  import { h, dataSource, installTips, referenceSection, conflictSection, dataVersion, versionTag, versionText, provenance, atlasLabel } from '../../lib/ui.js';
 
   const { DATA, Q, getJson } = dataSource();
   let version: any = null;                     // the data commit (build/commit.json), recorded in every download
@@ -114,7 +114,7 @@ import F99Styles from '../../components/F99Styles.astro';
     document.getElementById('sitelist')!.replaceChildren(...sites.map((s) => h('option', { value: s.BrainSite, label: siteLabel(s) })));
     const fill = (sel: HTMLSelectElement, group: string, def: string) => {
       sel.replaceChildren(h('option', { value: '' }, '(none: partners by their own names)'),
-        ...Object.entries(atlases[group]).map(([k, v]: any) => h('option', { value: `${group}:${k}` }, `${k}: ${v.label}`)));
+        ...Object.entries(atlases[group]).map(([k, v]: any) => h('option', { value: `${group}:${k}` }, atlasLabel(k, v.label))));
       sel.value = `${group}:${def}`;
     };
     fill(form.elements.namedItem('cortical') as HTMLSelectElement, 'cortical', 'CHARM-5');

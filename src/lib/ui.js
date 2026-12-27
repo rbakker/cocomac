@@ -25,6 +25,9 @@ export function dataSource() {
   return { DATA, Q: DATA + 'build/connectivity/', getJson };
 }
 
+/** An atlas in a menu: 'M132 (Markov et al. 2014)', not 'M132: M132 (...)'; 'CHARM-5: CHARM level 5 (...)'. */
+export const atlasLabel = (key, label) => (label && label.startsWith(key + ' ') ? label : `${key}: ${label || key}`);
+
 /** The data commit of the data site (build/commit.json: {sha, date}), or null. */
 export async function dataVersion(getJson, DATA) {
   try { const c = await getJson(DATA + 'build/commit.json'); return c && c.sha ? c : null; } catch (e) { return null; }

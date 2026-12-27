@@ -12,15 +12,25 @@
 //   matrix.csv (source, target, max, best, extended, injections, papers), evidence.csv, references.bib;
 //   provenance: the data commit, the settings, when and where it was made.
 
-// where the files are on the data site (cocomac-data), and the name of each volume in the package
+// where the files are: 'site:' on cocomac.org (public/observer/: the NMT template and the CHARM/SARM volume, which come
+// from the NMT v2 distribution), else on the data site (cocomac-data: the fits of PHT00, M132 and FV91); a list is
+// tried in turn. The package keeps each file's own name. Meshes (.glb) are optional: without them the observer builds
+// region surfaces from the label volume.
 export const FILES = {
-  template: { webm: 'atlases/NMT/NMT_v2.0_sym_SS.webm', sidecar: 'atlases/NMT/NMT_v2.0_sym_SS.webm.json',
+  template: { webm: ['site:observer/NMT_v2.0_sym_SS.webm'], sidecar: ['site:observer/NMT_v2.0_sym_SS.webm.json'],
               title: 'NMT v2.0 sym, skull-stripped (Jung et al. 2021)' },
-  'charm-sarm': 'atlases/CHARM_SARM/CHARM_SARM_in_NMTv2sym_left.nii.gz',
-  pht00: 'atlases/CBCetal15/PHT00_labels_in_NMTv2sym_left.nii.gz',
-  m132: 'atlases/M132/M132_labels_in_NMTv2sym_left.nii.gz',
-  fv91: 'atlases/FV91/FV91_labels_in_NMTv2sym_left.nii.gz',
+  'charm-sarm': ['site:observer/CHARM_SARM_in_NMTv2sym_left.nii.gz'],
+  pht00: ['atlases/CBCetal15/PHT00_labels_in_NMTv2sym_left.nii.gz'],
+  m132: ['atlases/M132/M132_labels_in_NMTv2sym_left.nii.gz'],
+  fv91: ['atlases/FV91/FV91_labels_in_NMTv2sym_left.nii.gz'],
 };
+export const MESHES = {
+  'charm-sarm': ['site:observer/CHARM_SARM_in_NMTv2sym_left.glb'],
+  pht00: ['atlases/CBCetal15/PHT00_labels_in_NMTv2sym_left.glb'],
+  m132: ['atlases/M132/M132_labels_in_NMTv2sym_left.glb'],
+  fv91: ['atlases/FV91/FV91_labels_in_NMTv2sym_left.glb'],
+};
+const base = (list) => list[0].split('/').pop();
 // the papers behind each label volume (their reference and DOI from bibliography.json of the data site)
 const ATLAS_PAPERS = { 'charm-sarm': ['JTSetal21', 'HGJetal21'], pht00: ['PHT00', 'CBCetal15'], m132: ['MERetal14'], fv91: ['FV91'] };
 const sourcesOf = (t, biblio) => (ATLAS_PAPERS[t] || []).map((p) => {
@@ -112,7 +122,7 @@ export function buildDataPackage({ last, regionsData, siteInfo, regionName, sour
     placeOf.set(r, { table: w.table, id });
   }
   const used = [...regionTables.keys()];
-  const fileOf = (t) => FILES[t].split('/').pop();
+  const fileOf = (t) => base(FILES[t]);
 
   // points
   const nOut = (r) => (res.testedOut.get(r) || new Set()).size, nIn = (r) => (res.testedIn.get(r) || new Set()).size;
@@ -174,10 +184,11 @@ export function buildDataPackage({ last, regionsData, siteInfo, regionName, sour
     ],
     cocomac: { ...source, settings, rules, sources: srcs, targets: tgts, left_out: res.dropped, regions_not_placed: unplaced },
     resources: [
-      { name: 'nmt', path: FILES.template.webm.split('/').pop(), role: 'anat', title: FILES.template.title },
-      { name: 'nmt-sidecar', path: FILES.template.sidecar.split('/').pop(), role: 'sidecar' },
+      { name: 'nmt', path: base(FILES.template.webm), role: 'anat', title: FILES.template.title },
+      { name: 'nmt-sidecar', path: base(FILES.template.sidecar), role: 'sidecar' },
       ...used.flatMap((t, i) => [
-        { name: t, path: fileOf(t), role: 'label', title: tables[t].title, visible: i === 0, sources: sourcesOf(t, biblio) },
+        { name: t, path: fileOf(t), role: 'label', title: tables[t].title, visible: i === 0, sources: sourcesOf(t, biblio), meshes: `${t}-meshes` },
+        { name: `${t}-meshes`, path: base(MESHES[t]), format: 'glb', mediatype: 'model/gltf-binary', title: `${tables[t].title} (region surfaces)` },
         { name: `${t}-regions`, type: 'table', title: `${tables[t].title}: the regions of this connectome`,
           data: [['index', 'acr', 'parent', 'name', 'color'], ...regionTables.get(t).rows],
           schema: { fields: [int('index', 'value in the label volume'), str('acr', 'the region (a group: a connectome region over its labels)', { constraints: { required: true } }),
@@ -222,7 +233,8 @@ export function buildDataPackage({ last, regionsData, siteInfo, regionName, sour
     'evidence.csv': csv(['source', 'target', 'injection', 'same_as', 'paper', 'tracer', 'tracing', 'injection_site', 'labelled_site', 'density', 'extent', 'laminae', 'hemisphere', 'large'], evidenceRows),
     'references.bib': bibText,
   };
-  const fetchList = [{ from: FILES.template.webm, as: manifest.resources[0].path }, { from: FILES.template.sidecar, as: manifest.resources[1].path },
-    ...used.map((t) => ({ from: FILES[t], as: fileOf(t) }))];
+  // what to fetch; optional: a mesh, left out of the manifest (and its volume's 'meshes') when it is not found
+  const fetchList = [{ from: FILES.template.webm, as: base(FILES.template.webm) }, { from: FILES.template.sidecar, as: base(FILES.template.sidecar) },
+    ...used.flatMap((t) => [{ from: FILES[t], as: fileOf(t) }, { from: MESHES[t], as: base(MESHES[t]), optional: `${t}-meshes`, volume: t }])];
   return { extra, filename: `cocomac_matrix_${extra}.dp.zip`, manifest, texts, fetch: fetchList, unplaced };
 }

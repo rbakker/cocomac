@@ -413,11 +413,27 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
       const pkg = buildDataPackage({ last, regionsData, siteInfo, regionName, source: provenance(version, DATA), settings: Object.fromEntries(toUrl()),
         same: el('same').checked, bibText, biblio,
         rules: 'cocomac.org Connectome construction: sites placed in the chosen regions through chains of inter-map relations (at most the chosen number of steps), then up the atlas hierarchy; the evidence rules and strength measures of Axonal projections.' });
-      const zip = new JSZip(), missing: string[] = [];
-      for (const f of pkg.fetch) {
-        const r = await fetch(DATA + f.from);
-        if (r.ok) zip.file(f.as, await r.arrayBuffer()); else missing.push(f.from);
+      // each file from the first place that has it: 'site:' on cocomac.org (observer/), else the data site
+      const zip = new JSZip(), missing: string[] = [], dropped = new Set<string>();
+      for (const f of pkg.fetch as any[]) {
+        let got = false;
+        for (const from of f.from) {
+          try {
+            const r = await fetch(from.startsWith('site:') ? SITE + from.slice(5) : DATA + from);
+            if (!r.ok) continue;
+            let buf = new Uint8Array(await r.arrayBuffer());
+            // a server that sends .gz files with 'Content-Encoding: gzip' hands over the unpacked bytes: pack them again
+            if (f.as.endsWith('.gz') && !(buf[0] === 0x1f && buf[1] === 0x8b))
+              buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+            zip.file(f.as, buf); got = true; break;
+          } catch (e) { /* unreadable here: try the next place */ }
+        }
+        if (got) continue;
+        if (f.optional) dropped.add(f.optional); else missing.push(f.as);
       }
+      // meshes not found: out of the manifest; the observer builds surfaces from the label volume
+      pkg.manifest.resources = pkg.manifest.resources.filter((r: any) => !dropped.has(r.name));
+      for (const r of pkg.manifest.resources) if (r.meshes && dropped.has(r.meshes)) delete r.meshes;
       if (missing.length) pkg.manifest.cocomac.files_missing = missing;
       zip.file('datapackage.json', JSON.stringify(pkg.manifest, null, 1));
       for (const [name, text] of Object.entries(pkg.texts)) zip.file(name, text as string);
@@ -426,7 +442,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
       document.body.appendChild(a); a.click(); a.remove();
       setStatus(`Data package ${pkg.filename} (${(blob.size / 1e6).toFixed(1)} MB)` +
         (pkg.unplaced.length ? `; ${pkg.unplaced.length} regions not placed in a volume: ${pkg.unplaced.slice(0, 6).map(regionName).join(', ')}${pkg.unplaced.length > 6 ? ', …' : ''}` : '') +
-        (missing.length ? `; not yet on the data site, so not in the package: ${missing.join(', ')}` : '') + '.');
+        (missing.length ? `; not found, so not in the package: ${missing.join(', ')}` : '') + '.');
     } catch (e: any) { setStatus(`Data package: ${e.message || e}`, true); } finally { btn.disabled = false; }
   }
   document.getElementById('dldp')!.addEventListener('click', dataPackage);

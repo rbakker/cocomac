@@ -51,6 +51,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
     <button type="button" id="dljson">Download all (JSON)</button>
     <button type="button" id="gorefs">Citations</button>
     <button type="button" id="goconf">Conflicts</button>
+    <button type="button" id="dldp" title="the connectome with the NMT v2 sym template and the atlas volumes, for tractogram.observer (cocomac_matrix_….dp.zip)">Data package (.dp.zip)</button>
   </div>
   <div id="result"></div>
 
@@ -79,6 +80,8 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
   import { levelRegions, hierarchyOrder, createPlacer, buildConnectome, cellStrengths } from '../../lib/connectome.js';
   import { h, dataSource, installTips, referenceSection, conflictSection, dataVersion, versionTag, versionText, provenance } from '../../lib/ui.js';
   import { download } from '../../lib/f99-client.js';
+  import { buildDataPackage } from '../../lib/datapackage.js';
+  import JSZip from 'jszip';
 
   const { DATA, Q, getJson } = dataSource();
   const SITE = new URL('../../', location.href.split('?')[0]).href;
@@ -91,6 +94,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
   const AUTHORS: Record<string, string> = { CHARM: 'Jung et al. 2021', SARM: 'Hartig et al. 2021', PHT00ctx: 'Paxinos et al. 2000 cortex, grouped like CHARM' };
 
   let sites: any[] = [], siteInfo = new Map<string, any>(), atlases: any, hier: any, conn: any, relations: any, biblio: any = {}, catalog = new Map<string, any>();
+  let autoPackage = new URLSearchParams(location.search).get('download') === 'dp';
   let last: any = null, version: any = null;      // version: the data commit, recorded in every download
   // CHARM regions without voxels in the CHARM volume (CHARM_level5.csv: the hippocampal formation, which SARM covers):
   // left out of a CHARM selection at every level, so hippocampal sites are placed in SARM. Also their parts, and a
@@ -286,6 +290,7 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
       last = { srcs: order(srcSel, srcs), tgts: order(tgtSel, tgts), res, strengths, q, srcSel, tgtSel, secs: (performance.now() - t0) / 1000 };
       render();
       actions.hidden = false;
+      if (autoPackage) { autoPackage = false; dataPackage(); }     // opened with …&download=dp: once
     } catch (e: any) {
       setStatus(`Could not construct the connectome: ${e.message || e}`, true);
     } finally { btn.disabled = false; }
@@ -396,6 +401,35 @@ const sides = [['src', 'Sources'], ['tgt', 'Targets']];
                 afferents: Object.fromEntries(last.tgts.map((t: string) => [t, (last.res.testedIn.get(t) || new Set()).size])) },
       cells }, null, 1), `cocomac_connectome${versionTag(version)}.json`, 'application/json');
   });
+  // the data package: the connectome with the template and the label volumes it is placed in (src/lib/datapackage.js)
+  async function dataPackage() {
+    if (!last) return;
+    const btn = document.getElementById('dldp') as HTMLButtonElement;
+    btn.disabled = true;
+    try {
+      setStatus('Data package: collecting the template and the atlas volumes…');
+      const regionsData = await getJson(SITE + 'observer/regions.json');
+      const bibText = (document.querySelector('#references pre.bib') as HTMLElement | null)?.textContent || '';
+      const pkg = buildDataPackage({ last, regionsData, siteInfo, regionName, source: provenance(version, DATA), settings: Object.fromEntries(toUrl()),
+        same: el('same').checked, bibText, biblio,
+        rules: 'cocomac.org Connectome construction: sites placed in the chosen regions through chains of inter-map relations (at most the chosen number of steps), then up the atlas hierarchy; the evidence rules and strength measures of Axonal projections.' });
+      const zip = new JSZip(), missing: string[] = [];
+      for (const f of pkg.fetch) {
+        const r = await fetch(DATA + f.from);
+        if (r.ok) zip.file(f.as, await r.arrayBuffer()); else missing.push(f.from);
+      }
+      if (missing.length) pkg.manifest.cocomac.files_missing = missing;
+      zip.file('datapackage.json', JSON.stringify(pkg.manifest, null, 1));
+      for (const [name, text] of Object.entries(pkg.texts)) zip.file(name, text as string);
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+      const a = h('a', { href: URL.createObjectURL(blob), download: pkg.filename });
+      document.body.appendChild(a); a.click(); a.remove();
+      setStatus(`Data package ${pkg.filename} (${(blob.size / 1e6).toFixed(1)} MB)` +
+        (pkg.unplaced.length ? `; ${pkg.unplaced.length} regions not placed in a volume: ${pkg.unplaced.slice(0, 6).map(regionName).join(', ')}${pkg.unplaced.length > 6 ? ', …' : ''}` : '') +
+        (missing.length ? `; not yet on the data site, so not in the package: ${missing.join(', ')}` : '') + '.');
+    } catch (e: any) { setStatus(`Data package: ${e.message || e}`, true); } finally { btn.disabled = false; }
+  }
+  document.getElementById('dldp')!.addEventListener('click', dataPackage);
   form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
   installTips(result);
   installTips(document.getElementById('cellbox')!);

@@ -5,7 +5,7 @@ The Axonal projections page builds a marker file (<site>.markers.json) for tract
 per region, placed in that region of a label volume of the package (the observer puts it at the region's deepest
 point), and links between them. This file tells the page, per atlas of the page (CHARM-5, CHARM-6, SARM-5, SARM-6,
 PHT00ctx-5, PHT00ctx-6, PHT00, M132, FV91), which regions of which label volume each CoCoMac region covers, and gives the rows of
-those region tables (index, acr, parent) so the page can copy what it needs into the marker file.
+those region tables (index, acr, parent, name, color) so the page can copy what it needs into the marker file.
 
     python scripts/observer-regions.py <datapackage.json of the package> <cocomac-data clone> <atlases.json> [out]
 
@@ -24,7 +24,7 @@ import sys
 manifest, data_root, atlases_json = sys.argv[1:4]
 out = sys.argv[4] if len(sys.argv) > 4 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public", "observer", "regions.json")
 sys.path.insert(0, os.path.join(data_root, "tools"))
-from atlas_names import NO_COUNTERPART, SITE2CIVM, civm_lookup, norm  # noqa: E402
+from atlas_names import NO_COUNTERPART, SITE2LABELS, label_lookup, norm  # noqa: E402
 
 pkg = json.load(open(manifest, encoding="utf-8"))
 res = {r["name"]: r for r in pkg["resources"]}
@@ -36,9 +36,11 @@ for r in pkg["resources"]:
     if r.get("type") != "table" or not vol:
         continue
     head, rows = r["data"][0], r["data"][1:]
-    col = {c: head.index(c) for c in ("index", "acr", "parent")}
+    col = {c: head.index(c) for c in ("index", "acr", "parent", "name", "color") if c in head}
+    get = lambda x, c: x[col[c]] if c in col else None
+    # rows: [index, acr, parent, name, color]
     tables[vol] = {"volume": {"name": vol, "path": res[vol]["path"]}, "title": res[vol].get("title", vol),
-                   "rows": [[x[col["index"]], x[col["acr"]], x[col["parent"]] or None] for x in rows]}
+                   "rows": [[get(x, "index"), get(x, "acr"), get(x, "parent") or None, get(x, "name"), get(x, "color")] for x in rows]}
 acrs = {t: [x[1] for x in v["rows"]] for t, v in tables.items()}
 
 
@@ -55,13 +57,13 @@ def by_name(site, t):
     return parts if len(parts) > 1 else None
 
 
-pht00_look = civm_lookup({i: a for i, a in enumerate(acrs["pht00"])})
+pht00_look = label_lookup({i: a for i, a in enumerate(acrs["pht00"])})
 
 
 def pht00(site):
     if site in NO_COUNTERPART:
         return None
-    labs = [pht00_look.get(norm(lab)) for lab in SITE2CIVM.get(site, [site.split("-", 1)[1]])]
+    labs = [pht00_look.get(norm(lab)) for lab in SITE2LABELS.get(site, [site.split("-", 1)[1]])]
     return labs if labs and all(labs) else None
 
 
